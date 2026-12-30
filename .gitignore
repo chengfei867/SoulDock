@@ -1,0 +1,14 @@
+.build/
+.swiftpm/
+node_modules/
+dist/
+artifacts/
+.DS_Store
+*.xcuserstate
+.env
+.env.*
+*.key
+*.p12
+*.log
+coverage/
+.playwright/

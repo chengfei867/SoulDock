@@ -1,0 +1,71 @@
+# 开发与测试
+
+## 工程结构
+
+| 路径 | 作用 |
+| --- | --- |
+| `Sources/SoulCore/Endpoint.swift` | 根地址、鉴权、模型协议路由、历史与图片请求 |
+| `Sources/SoulCore/Transport.swift` | 原生 URLSession、SSE 和普通 JSON、正文过滤、取消 |
+| `Sources/SoulCore/Library.swift` | 本机连接配置、钥匙串、按模型加密的会话与素材 |
+| `Sources/SoulDock/Desktop.swift` | AppKit 主窗口、托盘、置顶桌宠和本地 WebKit 页面 |
+| `Sources/SoulDock/Bridge.swift` | 原生与网页之间的消息、服务连接和请求生命周期 |
+| `Sources/SoulDock/Voice.swift` | 系统听写、语音合成、录音、停顿检测及可选 MLX 进程 |
+| `Sources/SoulDock/Pictures.swift`、`VisualSource.swift` | 图片缩放、导入角色、相机与选择单个窗口 |
+| `web/cast.js`、`portrait.js`、`world.js` | ID 匹配、角色设计、立绘分层、场景 |
+| `web/actors.js`、`calls.js` | 导入的本地绑定、视线、口型及通话画面管理 |
+| `web/app.js`、`panels.js`、`ui.js` | 对话、输入与窗口状态、偏好、模型列表 |
+| `resources/transcribe.py` | 可选的本机 Whisper 转写，通过标准输入接收 WAV |
+
+页面只加载应用资源，浏览器层没有联网权限。所有模型请求都经过 Swift。请保持 API 密钥处理与网页内容分开，禁止将密钥、用户消息与模型回复写进日志。添加诊断信息时优先记录状态码、耗时和数据大小。
+
+### 增加模型
+
+1. 在 `web/cast.js` 添加家族匹配、名字、调色板和人物设定，保留未知 ID 的默认分支。匹配只控制外观。始终将服务原始 ID 发回模型服务。
+2. 如果是新协议，修改 `Dialect`、`Endpoint.completion` 和 `Responses.fragment`，加入普通 JSON 以及 SSE 的样例。协议无法判断时，优先让使用者在偏好中选择，避免隐式重试或改用另一家。
+3. 在 `Tests/cast.test.mjs` 与 `Tests/SoulCoreTests` 补充检查。角色画廊可用 `node scripts/gallery.mjs` 重建。请勿提交未经许可的素材。
+
+### 本地验证
+
+使用 `npm ci --ignore-scripts` 安装固定依赖。以下测试默认不连接付费模型，不会打开麦克风和摄像头。
+
+```bash
+npm test
+npm run test:mac
+npx playwright install chromium
+npm run test:ui
+npm run build
+```
+
+已有 Chrome 可跳过 Playwright 浏览器安装，改用 `PLAYWRIGHT_CHANNEL=chrome npm run test:ui`。浏览器测试用独立模拟桥检查控件、失败重试、停止、导入 WebGL 角色和窗口尺寸。截图写至 `artifacts/`。`swift run CoreChecks --keychain` 额外验证创建、读取并删除一个随机的临时钥匙串测试项。
+
+`npm run test:mac` 仅在本机回环地址启动一个短时模拟服务，单独编译带 `SOULDOCK_TEST` 的测试应用，通过真实 WebKit 页面和原生桥操作控件、读取模型列表、逐个验证角色及对话，用临时目录检查加密和记录隔离。需要已登录的 macOS 图形会话。测试应用与发布应用使用不同 Bundle ID，测试脚本不会打进正式应用。
+
+### 自选的真实端到端测试
+
+真实模式会向你提供的服务发出请求并消耗额度。使用能够列出模型的测试账号。无需在命令行、配置文件或环境变量中填写密钥，脚本会隐藏输入。默认验证一个模型的聊天和记忆，获取清单后也会检查每个模型的画面。若模型没有视觉能力，不要设置图片参数。
+
+```bash
+SOULDOCK_TEST_BASE=https://gateway.example/v1 npm run test:mac -- --live
+```
+
+| 可选环境变量 | 用法 |
+| --- | --- |
+| `SOULDOCK_TEST_ALL=1` | 额外向每个列出的模型发送一道短算术题。全量测试适用于纯聊天模型目录 |
+| `SOULDOCK_TEST_MODEL` | 指定单个精确的 ID，跳过模型列表 |
+| `SOULDOCK_TEST_REPORT` | 存在且可写的本机目录，保存窗口截图。可能含模型 ID 和回复，请勿直接公开 |
+| `SOULDOCK_TEST_IMAGE` | 自制纯色红圆测试图的绝对路径。验证预览和视觉问答 |
+| `SOULDOCK_TEST_WAV` | 一段含「天气」的中文语音。要求 16 kHz 单声道 16 位 PCM WAV。验证本地 MLX、对话、静音合成和下一轮聆听 |
+| `SOULDOCK_TEST_VOICE` | 包含 `env` 和 `model` 的本地语音目录，默认使用脚本的安装位置 |
+
+使用你自制的媒体，勿使用工作区截图、真实人物影像或敏感录音。测试图片仅在指定时发送。录音会在本机转写，文本会发送给模型。硬件和系统授权仍需在自己的设备上检查。
+
+### 发布
+
+`npm run build` 生成 `dist/SoulDock.app`。脚本在本机构建时使用 ad hoc 签名，供开发者本机验证。用户安装版若需公证，维护者需另行使用自己的 Developer ID 和 Apple 公证流程。分发时保留许可证、第三方声明和对应版本的可构建源码。
+
+```bash
+codesign --verify --strict --verbose=2 dist/SoulDock.app
+ditto -c -k --sequesterRsrc --keepParent dist/SoulDock.app dist/SoulDock-macOS.zip
+```
+
+推荐提交前运行 `xcrun swift-format format -i --recursive Sources Tests Package.swift` 和 `npx prettier --write web scripts/*.mjs Tests/*.mjs Tests/native.js`。请只提交示范数据，勿将个人模型清单或真实接口信息粘贴到补丁中。

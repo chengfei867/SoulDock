@@ -1,0 +1,28 @@
+{
+  "name": "souldock-macos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "A companion for every model, on macOS.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "web": "node scripts/build-web.mjs",
+    "build": "bash scripts/build.sh",
+    "test": "node --test Tests/*.test.mjs && swift run CoreChecks",
+    "test:ui": "npm run web && node Tests/ui.mjs",
+    "test:mac": "bash scripts/e2e.sh"
+  },
+  "dependencies": {
+    "banana-live2d-player": "0.18.1",
+    "lucide": "0.468.0",
+    "markdown-it": "15.3.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright": "1.58.2",
+    "prettier": "3.8.3"
+  }
+}
