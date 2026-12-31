@@ -1,4 +1,5 @@
 import { createPlayer, parseRigManifest } from 'banana-live2d-player'
+import { community, stillPortrait } from './community.js'
 import { portrait } from './portrait.js'
 
 let player,
@@ -9,7 +10,17 @@ export async function mount(container, character, artwork) {
   player?.destroy()
   player = null
   cancelAnimationFrame(frame)
+  container.classList.remove('has-still')
   container.innerHTML = portrait(character)
+  if (!artwork && community(character)) {
+    container.replaceChildren()
+    try {
+      await stillPortrait(container, character, () => version === renderVersion)
+    } catch {
+      if (version === renderVersion) container.innerHTML = portrait(character)
+    }
+    return
+  }
   if (!artwork) return
   if (artwork.image?.startsWith('data:image/png;base64,')) {
     const image = new Image()

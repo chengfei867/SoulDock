@@ -1,6 +1,6 @@
-import { $, icon, button, escape as e, modal, dialogTitle, day, clock, native } from './ui.js'
+import { $, icon, button, escape as e, modal, dialogTitle, day, clock } from './ui.js'
 import { character, families, examples } from './cast.js'
-import { portrait } from './portrait.js'
+import { thumbnail, community, seal } from './community.js'
 
 export function connection(profile, inline = false) {
   const entered = !!profile.base
@@ -54,7 +54,7 @@ export function modelPicker(s) {
           const name = profile.name || c.name
           if (![id, name, c.role, c.id].some(str => str.toLowerCase().includes(filter))) return ''
           return `<button class="tile ${s.conn.model === id ? 'selected' : ''}" data-model-index="${i}" title="${e(id)}" aria-pressed="${s.conn.model === id}" style="--tint:${c.light};--color:${c.accent}">
-        <span class="tile-art">${portrait(c, true)}</span><strong>${e(name)} <em>${c.version}</em></strong>
+        <span class="tile-art">${thumbnail(c)}${community(c) ? seal(c) : ''}</span><strong>${e(name)} <em>${c.version}</em></strong>
         <span class="tile-model">${e(id)}</span>${s.conn.model === id ? icon('Check', 16) : ''}</button>`
         })
         .join('') || '<div class="empty-state">没有匹配的伙伴</div>'
@@ -83,9 +83,9 @@ export function settings(s, section = 'network') {
   }
   if (section === 'character') {
     $('.form-body').innerHTML = `<form id="personalize">
-      <div class="artchoice"><div class="tile-art" style="--tint:${c.light}">${portrait(c, true)}</div>
+      <div class="artchoice"><div class="tile-art" style="--tint:${c.light}">${thumbnail(c)}</div>
       <div><h3>${e(s.conn.model)}</h3>
-      <p>${s.art ? '已使用自定义素材' : '内置动态立绘'} · 本地保存</p>
+      <p>${s.art ? '已使用自定义素材' : community(c) ? '社区静态立绘' : '内置动态立绘'} · 本地保存</p>
       <div class="button-row"><button type="button" class="soft" data-action="art">${icon('Images', 15)}导入形象</button>
       ${s.art ? '<button type="button" class="link" data-action="resetArt">恢复默认</button>' : ''}</div></div></div>
       <small>支持透明 PNG、JPEG 和 Banana Live2D 的 rig.json。请使用有权使用的本地素材。</small>
@@ -107,6 +107,15 @@ export function settings(s, section = 'network') {
             `<option value="${id}" ${p.protocol === id ? 'selected' : ''}>${label}</option>`,
         )
         .join('')}</select></label>
+      <label>看图助手<span class="inline-hint">可选</span>
+        <select name="vision">
+          <option value="">当前模型直接看图</option>
+          ${s.conn.models
+            .filter(m => m !== s.conn.model)
+            .map(m => `<option value="${e(m)}" ${p.vision === m ? 'selected' : ''}>${e(m)}</option>`)
+            .join('')}
+        </select></label>
+      <small>纯文字模型可指定同一服务中的视觉模型。每张图多一次请求。助手只收到图片和固定描述指令，当前伙伴只收到文字描述。</small>
       <div class="form-footer"><button class="primary">保存设置</button></div>
     </form>`
     return
@@ -117,7 +126,7 @@ export function settings(s, section = 'network') {
     <button type="button" class="soft" data-action="sample">${icon('Play', 15)}试听</button></div>
     <label>语速<input type="range" min="0.32" max="0.64" step="0.02" name="rate" value="${p.rate || 0.48}"></label>
     <label>语音输入<select name="recognizer"><option value="system">Apple 听写 · 中文</option><option value="en-US" ${p.recognizer === 'en-US' ? 'selected' : ''}>Apple 听写 · 英文</option><option value="mlx" ${p.recognizer === 'mlx' ? 'selected' : ''}>MLX Whisper · 本地</option></select></label>
-    <small>系统听写优先使用设备端识别，部分语言需要 Apple 在线服务。MLX Whisper 须先按 README 安装。单次听写会填入草稿，语音通话模式会自动发送转写。</small>
+    <small>系统听写优先使用设备端识别，部分语言需要 Apple 在线服务。${s.localVoice ? '已检测到本地 MLX Whisper。' : 'MLX Whisper 须先按 README 安装。'}单次听写会填入草稿，语音通话模式会自动发送转写。</small>
     <div class="form-footer"><button class="primary">保存设置</button></div></form>`
 }
 

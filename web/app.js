@@ -16,7 +16,7 @@ import {
   clock,
 } from './ui.js'
 import { character, examples, contextFor, systemMessage, chooseModel } from './cast.js'
-import { portrait } from './portrait.js'
+import { community, thumbnail, collection, loadPhotos } from './community.js'
 import { sky } from './world.js'
 import { mount, follow, react } from './actors.js'
 import { settings, modelPicker, history, notes, connection } from './panels.js'
@@ -107,8 +107,9 @@ function renderStage() {
           llama: -93,
         }[c.id] || c.hue) + 'deg',
   )
+  scene.classList.toggle('static-art', community(c) && !s.art)
   scene.innerHTML = `<div class="landscape">${sky(c.seed)}</div>
-    <div class="stage-nav"><div class="brand">${brand}SoulDock</div>${button('pet', 'Minimize2', '切换桌宠窗口', 'glass')}</div>
+    <div class="stage-nav"><div class="brand">${brand}SoulDock</div><div class="art-controls">${button('collection', 'Palette', '立绘与来源', 'glass')}${button('pet', 'Minimize2', '切换桌宠窗口', 'glass')}</div></div>
     <div class="constellation" aria-hidden="true">✧ &nbsp; ${e(c.role)} &nbsp; ✧</div>
     <button id="actor" data-action="greet" aria-label="和${e(name())}互动"></button>
     <div class="haze"></div>
@@ -118,7 +119,7 @@ function renderStage() {
       <div class="roster"><div class="faces">${faces
         .map(({ id, index }) => {
           const x = character(id, s.meta[id]?.cast)
-          return `<button title="${e(id)}" aria-label="切换到 ${e(id)}" class="face" style="background:${x.light}" data-model-index="${index}">${portrait(x, true)}</button>`
+          return `<button title="${e(id)}" aria-label="切换到 ${e(id)}" class="face" style="background:${x.light}" data-model-index="${index}">${thumbnail(x)}</button>`
         })
         .join('')}</div>
       <button class="browse" data-action="models">${icon('LayoutGrid', 15)}${s.conn.base ? '切换伙伴' : '预览伙伴'}<span>${list().length}</span></button></div>
@@ -210,7 +211,7 @@ function row(msg, index) {
   const mine = msg.role === 'user'
   const badge = mine
     ? ''
-    : `<div class="mini" style="background:${s.character.light}">${portrait(s.character, true)}</div>`
+    : `<div class="mini" style="background:${s.character.light}">${thumbnail(s.character)}</div>`
   return `<article data-line="${index}" class="msg ${mine ? 'mine' : 'theirs'}">
     ${badge}<div class="msg-body">
       <div class="msg-label">${e(mine ? '我' : name())}<time>${clock(msg.ts)}</time></div>
@@ -239,7 +240,7 @@ function renderMessages() {
   timeline.innerHTML = lines().length
     ? `<div class="stream">${lines().map(row).join('')}</div>`
     : `<div class="welcome">
-        <div class="welcome-face" style="background:${s.character.light}">${portrait(s.character, true)}${icon('Sparkles', 23)}</div>
+        <div class="welcome-face" style="background:${s.character.light}">${thumbnail(s.character)}${icon('Sparkles', 23)}</div>
         <h2>嗨，我是${e(name())}。</h2>
         <p>今天想一起做点什么？</p>
         <div class="starters">${starters.map(([symbol, label], i) => `<button data-action="starter" data-index="${i}">${icon(symbol, 16)}${label}</button>`).join('')}</div>
@@ -297,7 +298,7 @@ async function run(fn) {
 function attachment(value) {
   s.draftImage = value
   $('#attachment').innerHTML = value
-    ? `<div class="thumb"><img src="data:image/jpeg;base64,${value}" alt="待发送图片">${button('removeImage', 'X', '移除附件', '', 14)}<span>仅发送本次预览</span></div>`
+    ? `<div class="thumb"><img src="data:image/jpeg;base64,${value}" alt="待发送图片">${button('removeImage', 'X', '移除附件', '', 14)}<span>${s.record.vision ? '看图助手 · ' + e(s.record.vision) + '（多一次请求）' : '仅发送本次预览'}</span></div>`
     : ''
   controls()
 }
@@ -324,7 +325,11 @@ async function change(model, select = true, keepDraft = true) {
     const record = s.conn.base ? await native('load', { model }) : {}
     if (select && s.conn.base) await native('select', { model })
     s.conn.model = model
-    s.record = { ...freshRecord(), ...(record.record ? JSON.parse(record.record) : {}) }
+    s.record = {
+      ...freshRecord(),
+      recognizer: s.localVoice ? 'mlx' : 'system',
+      ...(record.record ? JSON.parse(record.record) : {}),
+    }
     s.meta[model] = { name: s.record.name, cast: s.record.cast }
     s.character = character(model, s.record.cast)
     s.art = record.art || null
@@ -386,6 +391,7 @@ async function send() {
       id,
       model: s.conn.model,
       mode: s.record.protocol || '',
+      vision: picture ? s.record.vision || '' : '',
       prompt: text,
       image: picture || '',
       instructions: systemMessage(s.conn.model, s.record, s.character),
@@ -582,7 +588,11 @@ const actions = {
   cancelMic,
   history: () => history(s),
   notes: () => notes(s),
-  greet: () => react(),
+  greet: () => (community(s.character) && !s.art ? actions.collection() : react()),
+  collection: () => collection(s),
+  credits: () => native('credits'),
+  vectors: () => switchArt('disable'),
+  community: () => switchArt(s.installed ? 'enable' : 'download'),
   reveal(el) {
     const input = el.closest('label').querySelector('input')
     input.type = input.type === 'password' ? 'text' : 'password'
@@ -754,9 +764,16 @@ document.addEventListener('click', event =>
       isActive() &&
       (section ||
         modelIndex !== undefined ||
-        ['settings', 'history', 'new', 'personalize', 'refresh', 'disconnect', 'models'].includes(
-          action,
-        ))
+        [
+          'settings',
+          'history',
+          'new',
+          'personalize',
+          'refresh',
+          'disconnect',
+          'models',
+          'collection',
+        ].includes(action))
     ) {
       return toast('请先结束当前生成或通话。')
     }
@@ -808,7 +825,8 @@ document.addEventListener('submit', ev => {
     if (form.id === 'connection') return submitConnection(form)
     if (form.id === 'note') return addNote(f.get('note'))
     if (form.id === 'personalize') {
-      for (const field of ['name', 'cast', 'persona', 'protocol']) s.record[field] = f.get(field).trim()
+      for (const field of ['name', 'cast', 'persona', 'protocol', 'vision'])
+        s.record[field] = f.get(field).trim()
     } else if (form.id === 'audio') {
       Object.assign(s.record, {
         voice: f.get('voice'),
@@ -902,7 +920,7 @@ window.receive = ev =>
         else $('#input').focus()
       }
     }
-    if (ev.type === 'sync' && s.pet) await boot()
+    if ((ev.type === 'sync' && s.pet) || ev.type === 'refreshPack') await boot()
     if (ev.type === 'detached') s.detached = ev.value
     if (ev.type === 'petSpeaking') document.body.classList.toggle('speaking', ev.value)
     if (ev.type === 'line' && s.pet) {
@@ -924,8 +942,31 @@ window.receive = ev =>
       return actions[ev.action]()
     }
   })
+async function switchArt(option) {
+  const buttons = [...document.querySelectorAll('.collection-dialog button')]
+  for (const b of buttons) b.disabled = true
+  const primary = $('.collection-dialog .primary')
+  if (primary) primary.textContent = '正在载入…'
+  try {
+    const { installed, photos } = await native('portraits', { option })
+    loadPhotos(photos)
+    s.installed = installed
+    closeModal()
+    renderStage()
+    if (s.conn.base) renderMessages()
+    if (s.detached) await native('sync')
+    toast(option === 'disable' ? '已切换为内置动态立绘' : '已启用社区静态立绘')
+  } catch (err) {
+    if ($('.collection-dialog .error')) $('.collection-dialog .error').textContent = safeError(err)
+    if (primary) primary.textContent = '重试'
+    for (const b of buttons) b.disabled = false
+  }
+}
 async function boot() {
-  const { voices, pet, detached, ...conn } = await native('boot')
+  const { voices, pet, detached, installed, photos, localVoice, ...conn } = await native('boot')
+  s.localVoice = !!localVoice
+  loadPhotos(photos)
+  s.installed = !!installed
   s.conn = conn
   s.voices = voices || []
   s.pet = !!pet

@@ -40,6 +40,8 @@ npm run build
 
 `npm run test:mac` 仅在本机回环地址启动一个短时模拟服务，单独编译带 `SOULDOCK_TEST` 的测试应用，通过真实 WebKit 页面和原生桥操作控件、读取模型列表、逐个验证角色及对话，用临时目录检查加密和记录隔离。需要已登录的 macOS 图形会话。测试应用与发布应用使用不同 Bundle ID，测试脚本不会打进正式应用。
 
+如要验证可选的非商用社区立绘安装和检查，还可指定 `SOULDOCK_TEST_PORTRAITS` 为固定版本的 ZIP 绝对路径或 `online`（会联网）。此测试在隔离目录校验图像、切换模式、核对龙娘与大肥鱼，结束后清理测试副本。若启用了截图，请勿将含第三方素材的测试输出作为源代码的一部分提交。
+
 ### 自选的真实端到端测试
 
 真实模式会向你提供的服务发出请求并消耗额度。使用能够列出模型的测试账号。无需在命令行、配置文件或环境变量中填写密钥，脚本会隐藏输入。默认验证一个模型的聊天和记忆，获取清单后也会检查每个模型的画面。若模型没有视觉能力，不要设置图片参数。
@@ -58,6 +60,20 @@ SOULDOCK_TEST_BASE=https://gateway.example/v1 npm run test:mac -- --live
 | `SOULDOCK_TEST_VOICE` | 包含 `env` 和 `model` 的本地语音目录，默认使用脚本的安装位置 |
 
 使用你自制的媒体，勿使用工作区截图、真实人物影像或敏感录音。测试图片仅在指定时发送。录音会在本机转写，文本会发送给模型。硬件和系统授权仍需在自己的设备上检查。
+
+要单独验证看图助手，请指定 `SOULDOCK_TEST_IMAGE`、`SOULDOCK_TEST_GUIDE`（助手的完整模型 ID）和 `SOULDOCK_TEST_TARGETS`（用 `|` 分隔的伙伴 ID）。测试会跳过普通对话，逐个从界面选择伙伴、设置助手、粘贴测试图并检查答案。每个目标会产生两次模型请求。回环模拟服务还会检查助手没有收到用户问题或对话历史、主模型没有收到原图。
+
+### 逐模型检查兼容性
+
+单独检查 Swift 网络层时，先执行 `swift build --product CoreChecks`。可按需执行以下一组命令。第一条测试短文本，第二条把本机自制的白底红圆 JPEG 发给清单内每个模型，逐项核对颜色和形状。每个测试会按模型数量消耗额度。将 `--all` 改成单个模型 ID 即可限定范围。测试脚本只输出模型 ID、协议、结果和耗时，不打印密钥或回复正文。
+
+```bash
+export SOULDOCK_TEST_BASE=https://gateway.example/v1
+read -rs TEST_KEY
+printf '%s\n' "$TEST_KEY" | .build/debug/CoreChecks --live --all
+printf '%s\n' "$TEST_KEY" | .build/debug/CoreChecks --live --vision red-circle.jpg --all
+unset TEST_KEY
+```
 
 ### 发布
 

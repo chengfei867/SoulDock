@@ -31,7 +31,10 @@ return await (async () => {
     const name = tile.title
     tile.click()
     await eventually(
-      () => !$('#modal').open && $('#current strong')?.textContent === name,
+      () =>
+        !$('#modal').open &&
+        ($('#current strong')?.textContent === name ||
+          $('#actor-note')?.textContent.split('　')[0] === name),
       'selection ' + idx,
     )
     return name
@@ -62,6 +65,38 @@ return await (async () => {
         () => !$('#modal').open && $('#actor-note').textContent.includes('DeepSeek'),
         'preview selection',
       )
+    } else if (phase === 'reloadPack') {
+      await window.receive({ type: 'refreshPack' })
+    } else if (phase === 'personal') {
+      act('collection')
+      act('community')
+      await eventually(() => $('#actor canvas.still-portrait'), 'no personal art', 50)
+      await select(0)
+      await eventually(
+        () => $('#actor canvas.still-portrait') && $('.title h1').textContent === '龙娘',
+        'GPT artwork',
+      )
+      await wait(500)
+    } else if (phase === 'whale') {
+      await select(1)
+      await eventually(
+        () => $('#actor canvas.still-portrait') && $('.title h1').textContent === '大肥鱼',
+        'DeepSeek artwork',
+      )
+      await wait(500)
+    } else if (phase === 'family') {
+      act('models')
+      await eventually(() => $$('.tile .photo-thumb img').length === 12, '12 personal portraits')
+      await wait(600)
+    } else if (phase === 'builtIn') {
+      act('close')
+      act('collection')
+      act('vectors')
+      await eventually(() => $('#actor .puppet') && !$('#modal').open, 'back to vectors')
+    } else if (phase === 'communityAgain') {
+      act('collection')
+      act('community')
+      await eventually(() => $('#actor canvas.still-portrait') && !$('#modal').open, 'back to personal')
     } else if (phase === 'connect') {
       fill('[name=base]', input.base)
       fill('[name=key]', input.key)
@@ -82,8 +117,17 @@ return await (async () => {
       const seen = new Map()
       for (let i = 0; i < window.__count; i++) {
         const id = await select(i)
+        await eventually(() => $('#actor canvas.still-portrait, #actor svg.puppet'), 'avatar ' + i)
         const actor = $('#actor').innerHTML.replaceAll(/sd\d+/g, 'sd')
-        assert(actor.length > 10000, 'empty drawing ' + i)
+        assert(actor.length > 10000 || !!$('#actor canvas.still-portrait'), 'empty drawing ' + i)
+        if (input.withArt && /gpt|deepseek|claude|opus|kimi|glm|grok|minimax|ernie/i.test(id)) {
+          const image = $('#actor canvas.still-portrait')
+          assert(image && image.height >= 600, 'missing personal drawing #' + i)
+          if (/gpt/i.test(id))
+            assert(image.getAttribute('aria-label').includes('龙娘'), 'GPT must be dragon')
+          if (/deepseek/i.test(id))
+            assert(image.getAttribute('aria-label').includes('大肥鱼'), 'DeepSeek must be whale')
+        }
         assert(
           !seen.has(actor),
           'overlap #' +
@@ -100,9 +144,9 @@ return await (async () => {
       await select(window.__primary)
       return { summary: seen.size + ' distinct after window selection' }
     } else if (phase === 'chat') {
-      await send('用两句中文介绍你自己，再问我一个关于星空的问题。')
+      await send('请告诉我你的名字，再用一句话问我一个关于星空的问题。')
       assert($('.theirs .prose').innerText.length > 4, 'empty chat')
-      await wait(350)
+      await wait(600)
     } else if (phase === 'memory') {
       act('notes')
       fill('#note textarea', '我的观星暗号是 N47。')
@@ -142,6 +186,7 @@ return await (async () => {
         failures = []
       for (let i = 0; i < window.__count; i++) {
         await select(i)
+        await eventually(() => $('#actor canvas.still-portrait, #actor svg.puppet'), 'avatar ' + i)
         const actor = $('#actor').innerHTML.replaceAll(/sd\d+/g, 'sd')
         assert(!seen.has(actor), 'duplicate illustration #' + i)
         seen.add(actor)
@@ -154,7 +199,23 @@ return await (async () => {
       await select(window.__primary)
       assert(!failures.length, failures.join(' / '))
       return { summary: seen.size + ' unique portraits, ' + seen.size + ' correct answers' }
-    } else if (phase === 'vision') {
+    } else if (phase === 'vision' || phase === 'assisted') {
+      if (phase === 'assisted') {
+        act('models')
+        const tile = $$('.tile').find(t => t.title === input.target)
+        assert(tile, 'missing target')
+        tile.click()
+        await eventually(
+          () => !$('#modal').open && $('#current strong').textContent === input.target,
+          'target',
+        )
+        act('personalize')
+        const field = $('[name=vision]')
+        field.value = input.guide
+        assert(field.value === input.guide, 'assistant not in catalog')
+        click('#personalize .primary')
+        await eventually(() => !$('#modal').open, 'save guide')
+      }
       const data = await (await fetchImage(input.image)).arrayBuffer()
       const dt = new DataTransfer()
       dt.items.add(new File([data], 'test.jpg', { type: 'image/jpeg' }))
@@ -162,7 +223,10 @@ return await (async () => {
       Object.defineProperty(evt, 'clipboardData', { value: dt })
       $('#input').dispatchEvent(evt)
       await eventually(() => $('#attachment img'), 'preview')
-      await send('请只回答这张图片中最大的几何图形的颜色和形状。', /红.{0,4}圆|red circle/i)
+      if (phase === 'assisted')
+        assert($('#attachment').innerText.includes(input.guide), 'missing consent label')
+      await send('请只回答这张图片中最大的几何图形的颜色和形状。', /[红紅].{0,10}[圆圓]|red circle/i)
+      if (phase === 'assisted') return { summary: input.target + ' via ' + input.guide }
     } else if (phase === 'call') {
       const count = $$('.theirs').length
       act('call')

@@ -1,4 +1,4 @@
-import { $, icon, native, safeError, modal, dialogTitle, closeModal, toast } from './ui.js'
+import { $, icon, native, safeError, escape as e, modal, dialogTitle, closeModal, toast } from './ui.js'
 
 // One visual source per call. No background polling or unattended uploads.
 let generation = 0
@@ -24,7 +24,7 @@ export function callOptions(state) {
         .join('')}
       </div>
       <div id="frame-preview"></div>
-      <small>${local ? '使用本机 MLX Whisper。' : '使用系统听写，可能需要 Apple 在线服务。'}对话和看图均消耗当前模型额度。</small>
+      <small>${local ? '使用本机 MLX Whisper。' : '使用系统听写，可能需要 Apple 在线服务。'}${state.record.vision ? '如带画面，由 ' + e(state.record.vision) + ' 辅助看图，每轮增加一次调用。' : '对话和看图均消耗当前模型额度。'}</small>
       <div class="form-footer"><button class="soft" data-action="close">取消</button><button class="primary" data-action="startCall">${icon('Phone', 16)}开始通话</button></div>
     </div>`,
     'dial',

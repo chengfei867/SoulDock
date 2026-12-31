@@ -65,16 +65,41 @@ extension Desktop {
                 trace("PASS " + phase + " " + ((result["summary"] as? String) ?? ""))
             }
             try await check("preview")
+            if let archive = env["SOULDOCK_TEST_PORTRAITS"] {
+                if archive == "online" {
+                    try await bridge.community.install()
+                } else {
+                    try await bridge.community.install(from: URL(fileURLWithPath: archive))
+                }
+                try bridge.community.enable(false)
+                try await check("reloadPack")
+                try await check("personal")
+                try await snapshot("personal", view: page)
+                try await check("whale")
+                try await snapshot("deepseek", view: page)
+                try await check("family")
+                try await snapshot("families", view: page)
+                try await check("builtIn")
+                try await check("communityAgain")
+            }
             if !root.isEmpty {
                 try await check("connect", settings)
-                if env["SOULDOCK_CALL_ONLY"] != "1" {
-                    try await check("portraits")
+                if let guide = env["SOULDOCK_TEST_GUIDE"], let image = env["SOULDOCK_TEST_IMAGE"],
+                    let names = env["SOULDOCK_TEST_TARGETS"]
+                {
+                    let jpeg = try Pictures.encode(Data(contentsOf: URL(fileURLWithPath: image)))
+                    for name in names.components(separatedBy: "|") where !name.isEmpty {
+                        try await check("assisted", ["image": jpeg, "target": name, "guide": guide])
+                    }
+                } else if env["SOULDOCK_CALL_ONLY"] != "1" {
+                    try await check("portraits", ["withArt": env["SOULDOCK_TEST_PORTRAITS"] != nil])
                     try await check("chat")
                     try await snapshot("chat", view: page)
                     try await check("memory")
                     try await check("pet")
                     guard let petPage else { throw DockError("No panel") }
                     try await waitReady(petPage)
+                    try await Task.sleep(for: .milliseconds(420))
                     try await snapshot("pet", view: petPage)
                     guard panel?.isOpaque == false, panel?.isFloatingPanel == true else {
                         throw DockError("Invalid panel")

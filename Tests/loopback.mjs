@@ -45,6 +45,20 @@ const server = http.createServer(async (req, res) => {
   let text = body.includes('7减4') ? '3' : '你好，我是这个窗口里的测试伙伴。'
   if (body.includes('观星暗号')) text = prompt.includes('N47') ? 'N47' : 'missing'
   if (body.includes('image/jpeg')) text = '红色圆形'
+  if (process.env.SOULDOCK_TEST_GUIDE) {
+    const guide = process.env.SOULDOCK_TEST_GUIDE
+    const isHelper = payload.model === guide
+    if (
+      isHelper &&
+      (payload.messages.length !== 2 || !body.includes('image/jpeg') || body.includes('最大'))
+    ) {
+      throw Error('The helper should see only the picture and fixed instructions')
+    }
+    if (!isHelper && (raw.includes('image/jpeg') || !body.includes('红色圆形'))) {
+      throw Error('Expected a description without pixels')
+    }
+    if (!isHelper) text = '一个红色的大圆形'
+  }
   const messages = req.url === '/v1/messages'
   const chunk = messages
     ? { type: 'content_block_delta', delta: { type: 'text_delta', text } }

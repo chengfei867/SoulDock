@@ -1,0 +1,53 @@
+{
+  "revision": "be25e3fbdf4d7f64a7c48a9bb1ed8f394f43e8ea",
+  "files": {
+    "gpt": {
+      "file": "assets/gpt.jpg",
+      "sha256": "a4dc528b506e31e5bf374c32b0ae4ed40c03abf959aff15d4ec49c718f8274aa"
+    },
+    "claude": {
+      "file": "assets/claude.jpg",
+      "sha256": "c06f086946cd2c43b81784b934ff10a7f98b2f60f9d512f57ce8a430bda2a54b"
+    },
+    "kimi": {
+      "file": "assets/kimi.jpg",
+      "sha256": "1a10d7f27c57f61be648d46bc26ad8850a1f584101a5b0bdd08b76b0eb6ccc57"
+    },
+    "deepseek": {
+      "file": "assets/deepseek.jpg",
+      "sha256": "53212f1a109ac83f39d6b4016e85a8a6ccc90e0b9986d485401e076faff89087"
+    },
+    "minimax": {
+      "file": "assets/minimax.jpg",
+      "sha256": "9f807aac1018f51e4f4682e76845a3cc544480f98da591056fa9476f3ff233ad"
+    },
+    "ernie": {
+      "file": "assets/wenxin.jpg",
+      "sha256": "f4952a74576c1dcef6084a8dfdca4405615e9a8588f061c026ec4b947703f646"
+    },
+    "glm": {
+      "file": "assets/glm.jpg",
+      "sha256": "cbb8afb6578a95689de05964c27d02ee1fde14ea4e0946b2a0823a4a983cb67f"
+    },
+    "grok": {
+      "file": "assets/grok.jpg",
+      "sha256": "d7179221ac3ac2dc816101d955adf562291d2d66b5e6ad95e97defda45545696"
+    },
+    "gemini": {
+      "file": "assets/gemini.jpg",
+      "sha256": "c92b04662bec0c0adcb83a886b91f4cb3f8daeb65f9fc3400e7a286e44ab1410"
+    },
+    "qwen": {
+      "file": "assets/qwen.jpg",
+      "sha256": "4615e98c3f2221694d42adfb2c9baf9b591758ae3cd38ea023103eea86d46dc5"
+    },
+    "doubao": {
+      "file": "assets/doubao.jpg",
+      "sha256": "4c846fa7b4f18619423ed7cbf49675d33341ee12b5d7084923959b68ef1a1ea0"
+    },
+    "mistral": {
+      "file": "assets/mistral.jpg",
+      "sha256": "c42ed06ca87d306d3407db6bbae520ebe28e1a0b30ee0ae7b68c8eb5cff0c89f"
+    }
+  }
+}

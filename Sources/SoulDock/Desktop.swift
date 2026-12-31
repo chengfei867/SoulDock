@@ -27,6 +27,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         home = Bundle.main.resourceURL!.appendingPathComponent("web/index.html")
         super.init()
         bridge.host = self
+        #if SOULDOCK_TEST
+        bridge.community = Community(root: testFolder)
+        #endif
     }
 
     #if SOULDOCK_TEST

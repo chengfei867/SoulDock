@@ -20,9 +20,11 @@ Enter a provider's API base URL and your key. A local Ollama service typically u
 
 The default route supports Chat Completions and selects Messages for Claude-style IDs. Native Anthropic and Google hosts use their native routes. You can choose Chat Completions, Responses, Anthropic Messages or Gemini explicitly per connection or per model. Check the capabilities and pricing of your provider. Model IDs do not guarantee vision support.
 
+For a text-only companion, select a vision helper from the same service under the avatar's pencil icon. This optional setting adds one call per image. The helper sees only the image and a fixed instruction. Your companion gets the resulting text description and keeps the conversation context.
+
 Voice calls use turn-based transcription, model inference and local speech synthesis. Apple speech services can use online recognition when on-device recognition is unavailable. Install optional local MLX Whisper on Apple silicon with `bash scripts/install-voice.sh`, then choose it in voice preferences. Voice mode defaults to audio only. When you opt into a camera or a single window, one still image is sent along with each spoken turn. Ordinary attachments are previewed before sending.
 
-The app uses original layered vector puppets. You can import your own PNG, JPEG or Banana Live2D `rig.json` plus local textures. Cubism `.moc3` files are not supported. Artwork from other projects is not bundled.
+The app ships with original layered vector puppets. For optional personal, non-commercial stills from the community, use the palette button in the upper left and review [the sources and terms](PORTRAITS.md). The fixed set of 12 images is downloaded from GitHub only on request, verified locally and stored separately. Versions in a family share a portrait with different constellation marks. You can import your own PNG, JPEG or Banana Live2D `rig.json` plus local textures. Cubism `.moc3` files are not supported. Artwork from other projects is not bundled.
 
 ## Data and licensing
 

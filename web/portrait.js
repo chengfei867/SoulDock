@@ -20,6 +20,30 @@ function headdress(c, p) {
   const { silk, metal, night, jewel } = p
   const ring = (y, radius) =>
     `<g transform="rotate(-9 240 ${y})"><ellipse cx="240" cy="${y}" rx="${radius}" ry="17" fill="none" stroke="#fff7d2" stroke-width="7"/><ellipse cx="240" cy="${y}" rx="${radius + 6}" ry="21" fill="none" stroke="#e9ab50" stroke-width="2"/>${star(240 + radius, y, 14, '#fff')}</g>`
+  if (c.id === 'deepseek') return bonnet(c, p)
+  if (c.id === 'minimax')
+    return (
+      path('M97 140 C21 90 119 21 238 20 Q338 21 367 121 L329 109 Q230 63 97 140', p.linen, dark, 2) +
+      path('M119 134 Q198 56 341 111 L348 130 Q235 98 119 149Z', c.accent, c.dark, 2) +
+      path('M239 44 L272 75 Q262 68 254 77 L227 67Z', p.metal, c.dark, 1.5)
+    )
+  if (c.id === 'ernie')
+    return (
+      path('M170 102 Q127 169 144 218 Q119 169 170 102Z', '#ff5076') +
+      path('M321 123 L342 102 362 116 360 143 338 153 319 142Z', p.jewel, c.coat, 2) +
+      path('M321 123L341 132 362 116 M341 132V152', 'none', '#a6f0ff', 2)
+    )
+  if (animal === 'alpaca')
+    return mirror(
+      path('M126 172 C72 93 87 33 112 45 C150 67 165 104 175 142Z', silk, dark, 2) +
+        path('M126 137 Q100 94 110 68 Q142 98 149 136Z', '#f0a69e'),
+    )
+  if (c.id === 'glm')
+    return mirror(
+      path('M128 161 Q85 146 28 78 Q81 54 142 73 Q189 90 194 110Z', night, dark, 3) +
+        path('M57 88Q121 78 168 108L119 130 139 111 115 118Z', '#a881a1') +
+        path('M80 99L127 105 116 94 164 114 145 135Z', silk, dark),
+    )
   switch (animal) {
     case 'dragon':
       return mirror(
@@ -184,6 +208,20 @@ function eyes(c, p) {
 
 function wings(c, p) {
   const { jewel, silk, metal, night } = p
+  if (c.id === 'deepseek')
+    return (
+      path(
+        'M294 559 Q407 552 407 387 C337 359 361 296 349 285 Q415 286 420 346 Q431 290 473 294 Q481 354 437 383 Q458 532 342 577Z',
+        night,
+        c.dark,
+        3,
+      ) +
+      path(
+        'M419 369 Q381 366 366 305 Q374 369 413 383 Q426 495 345 547 Q430 493 430 377 Q467 352 466 310 Q445 371 419 369',
+        jewel,
+      )
+    )
+  if (['reporter', 'cube', 'sun', 'flower', 'alpaca'].includes(c.animal)) return ''
   if (['dragon', 'bat'].includes(c.animal)) {
     return mirror(
       path('M159 434 Q104 324 12 310 Q60 394 12 443 Q85 443 116 483 L163 461Z', night, c.dark, 2) +
@@ -288,7 +326,7 @@ function face(c, p) {
   const { skin, blush, metal, jewel, silk, shade } = p
   const { dark, coat, seed } = c
   const ears = ['fox', 'dragon', 'moon', 'bat', 'butterfly', 'star'].includes(c.animal)
-  const bob = ['whale', 'wolf', 'sun', 'bunny'].includes(c.animal) || seed % 5 === 3
+  const bob = ['reporter', 'bunny'].includes(c.animal) || (c.animal !== 'whale' && seed % 5 === 3)
   const strand = bob
     ? 'M140 163 Q122 207 151 309 L135 299 Q143 336 173 342 Q112 359 91 296 L89 323 C54 237 96 157 120 131'
     : 'M140 162 C122 229 155 273 139 342 Q115 397 180 454 Q113 444 97 394 Q60 342 99 255 Q68 188 119 130'
@@ -328,7 +366,7 @@ function attire(c, p) {
   const { skin, metal, night, jewel, linen, silk } = p
   const { dark, coat, light, gleam, seed, animal } = c
   const ribbon = (seed >>> 12) % 2 === 0
-  const pale = ['dragon', 'flower', 'sun', 'butterfly', 'whale'].includes(animal)
+  const pale = ['dragon', 'flower', 'sun', 'reporter', 'cube'].includes(animal)
   const jacket = pale ? linen : night
   const trim = pale ? night : linen
   return `
@@ -409,7 +447,7 @@ export function portrait(c, crop = false) {
     })
     .join('')
   const p = Object.fromEntries(Object.keys(colors).map(k => [k, `url(#${uid}${k})`]))
-  const tails = (seed & 16) !== 0 || c.animal === 'dragon'
+  const tails = (seed & 16) !== 0 || c.animal === 'dragon' || c.animal === 'bat'
   return `<svg class="puppet" viewBox="${crop ? '32 17 416 403' : '0 0 480 641'}" fill="none" stroke-linejoin="round" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="--hue:${c.hue}deg; --nod:${((seed % 9) - 4) * 0.66}deg">
     <defs>${defs}</defs>
     <g class="breath">
@@ -430,7 +468,7 @@ export function portrait(c, crop = false) {
             : ''),
       )}</g>
       <g class="wing">${wings(c, p)}</g>
-      ${attire(c, p)}${hands(c, p)}
+      ${attire(c, p)}${emblems(c, p)}${hands(c, p)}${equipment(c, p)}
       <g class="head">${face(c, p)}</g>
     </g>
   </svg>`
@@ -469,4 +507,79 @@ function hands(c, p) {
       ${star(233, 447, 9, 'white')}${star(270, 426, 7, gleam)}${star(204, 454, 6, '#fff')}
     </g>
   </g>`
+}
+
+// Family emblems for the built-in vector set. These are drawn from primitives.
+function bonnet(c, p) {
+  const ribbon = 'M97 148 Q117 23 240 25 Q363 23 383 148 L355 158 Q329 76 240 83 Q151 76 125 158Z'
+  const frill = Array.from({ length: 13 }, (_, i) => {
+    const angle = (i - 6) * 12.5,
+      a = (angle * Math.PI) / 180
+    const x = 240 + 131 * Math.sin(a),
+      y = 169 - 110 * Math.cos(a)
+    return `<g transform="translate(${x} ${y}) rotate(${angle})">${path('M-15 10 L-20 -9 Q-24 -24 -11 -26 Q-8 -38 0 -30 Q14 -37 18 -24 Q27 -15 15 9Z', p.linen, c.dark, 1.55)}
+      ${path('M-6 -12 L-1 8 4 -14', 'none', '#bcc5eb', 1.6)}</g>`
+  }).join('')
+  return (
+    path(ribbon, c.coat, c.dark) +
+    frill +
+    path(
+      'M109 140 Q137 46 240 56 Q347 48 371 140 L366 148 Q322 67 240 75 Q151 65 114 148Z',
+      p.night,
+      c.dark,
+      2,
+    ) +
+    star(240, 63, 11, p.metal, 4)
+  )
+}
+
+function emblems(c, p) {
+  if (c.id === 'deepseek') {
+    return (
+      path(
+        'M178 522 Q239 530 302 522 L345 603 Q328 616 301 612 Q281 631 255 620 Q240 639 222 620 Q197 627 178 614 Q161 622 135 603Z',
+        p.linen,
+        c.dark,
+        2,
+      ) +
+      path('M147 594 Q238 626 333 594', 'none', '#97a9cf', 3) +
+      path(
+        'M212 552 Q247 578 266 551 Q283 531 291 544 Q272 543 281 559 L264 574 Q232 595 212 552',
+        c.coat,
+      )
+    )
+  }
+  if (c.id === 'ernie')
+    return mirror(
+      `<ellipse cx="91" cy="508" rx="44" ry="99" fill="none" stroke="${c.coat}" stroke-width="17"/><ellipse cx="91" cy="508" rx="44" ry="99" fill="none" stroke="#a9b6d6" stroke-width="6"/>` +
+        path('M52 464 L116 556 M50 525 L106 453 M91 411 L91 606', 'none', c.hair, 3) +
+        circle(91, 505, 10, p.metal),
+    )
+  return ''
+}
+
+function equipment(c, p) {
+  if (c.id === 'claude' || c.id === 'glm') {
+    return `<g transform="translate(240 450) rotate(-8)">${path('M-49 -44 L30 -44 Q44 -44 44 -30 L44 52 -49 52Z', p.night, '#322548', 3)}
+      ${path('M-44 -42 L-44 -53 43 -53 33 -42Z', p.linen, c.dark)}
+      ${path('M-37 -40V49 M-27 -32H33V40H-27Z', 'none', p.metal, 2)}
+      ${star(3, 0, 19, p.metal, c.id === 'glm' ? 4 : 8)}${circle(3, 0, 6, p.jewel)}${path('M13 -54 H23 V-28 L17 -35 13 -28Z', c.accent)}</g>`
+  }
+  if (c.id === 'minimax') {
+    return `<g transform="translate(238 455) rotate(26)">${path('M-16 -3H16L10 58H-10Z', p.night, c.dark)}
+      ${circle(0, -25, 25, '#414052', 'stroke="#282336" stroke-width="3"')}
+      ${path('M-24 -26H24 M-19 -36H19 M-20 -16H20 M-7 -48V-3 M5 -48V-3', 'none', '#858297', 2)}
+      <rect x="-25" y="-8" width="50" height="34" rx="5" fill="#fff" stroke="${c.coat}" stroke-width="2"/>
+      ${path('M-14 11 Q-8 -13 0 9 T16 7', 'none', c.accent, 5)}</g>`
+  }
+  if (c.id === 'kimi')
+    return `<g transform="translate(240 463) rotate(-20)">
+    ${path('M-136 -6H131V7H-136Z', p.linen, c.coat, 2)}
+    ${Array.from({ length: 12 }, (_, i) => circle(-110 + i * 18, 0, 4, c.dark)).join('')}
+    ${path('M-123 -9V10 M107 -9V10 M118 -9V10', 'none', p.metal, 5)}</g>`
+  if (c.id === 'qwen')
+    return `<g transform="translate(240 488)">${path('M-77 -29 Q0 -143 77 -29 L0 20Z', p.silk, c.coat, 2)}
+    ${Array.from({ length: 9 }, (_, i) => `<path d="M0 18V-79" stroke="${c.dark}" stroke-width="2.6" transform="rotate(${(i - 4) * 14.5} 0 18)"/>`).join('')}
+    ${circle(0, 18, 6, p.metal)}</g>`
+  return ''
 }

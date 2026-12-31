@@ -2,6 +2,10 @@
 
 The SoulDock application and its original artwork are distributed under AGPL-3.0-only. The entire license is included in LICENSE. Source is available at [github.com/chengfei867/SoulDock](https://github.com/chengfei867/SoulDock).
 
+## Optional community art
+
+The optional community JPEG pack is provided by its authors under separate, non-commercial terms. It is not part of the licensed program or bundled distribution. See [the art credits](docs/PORTRAITS.md), also included as PORTRAITS.md in the application bundle.
+
 ## Banana Live2D Player
 
 The JavaScript bundle includes the core of [banana-live2d-player v0.18.1](https://github.com/banana-live2d/banana-live2d-player) by its contributors. Its unmodified core is bundled and minified under AGPL-3.0-only. See LICENSE and the pinned npm tarball in package-lock.json. No community character packs or Cubism SDK are included.

@@ -56,3 +56,17 @@ test('history excludes drafts, system-role injection, attachments, failures and 
   assert.match(s, /Green/)
   assert.match(s, /gentle/)
 })
+
+test('familiar AI girl nicknames follow families including dated gateway aliases', () => {
+  for (const [id, name] of [
+    ['gpt-example', '龙娘'],
+    ['anthropic/opus-test', 'Claude 大小姐'],
+    ['DeepSeek-Sample', '大肥鱼'],
+    ['GLM-X', '小狐娘'],
+    ['Grok-Tiny', '小恶魔'],
+    ['Kimi Pro', '月月'],
+    ['MiniMax-public', '海螺娘'],
+    ['ERNIE-test', '文心姐'],
+  ])
+    assert.equal(character(id).name, name)
+})
