@@ -24,7 +24,7 @@ if [[ "$configuration" == "release" ]]; then
   xcrun strip -S -x "$dest/Contents/MacOS/SoulDock"
 fi
 cp resources/Info.plist "$dest/Contents/"
-cp resources/portraits.json docs/PORTRAITS.md resources/transcribe.py resources/SoulDock.icns LICENSE "$dest/Contents/Resources/"
+cp resources/portraits.json docs/PORTRAITS.md docs/VOICES.md resources/synthesize.py resources/transcribe.py resources/SoulDock.icns LICENSE "$dest/Contents/Resources/"
 cp dist/web/index.html dist/web/app.js dist/web/app.css "$dest/Contents/Resources/web/"
 if [[ -f THIRD_PARTY_NOTICES.md ]]; then cp THIRD_PARTY_NOTICES.md "$dest/Contents/Resources/"; fi
 if [[ "$name" == "SoulDockChecks" ]]; then

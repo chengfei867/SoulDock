@@ -21,7 +21,13 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     private var recognizer: SFSpeechRecognizer?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var recognition: SFSpeechRecognitionTask?
-    private var recorder: AVAudioRecorder?
+    private var micro: Microphone?
+    private var mlx = false
+    private var gap = 1.1
+    private var lastFrames = 0.0
+    private var lastData = Date()
+    let local = LocalSpeech()
+    private var captureID = ""
     private var timer: Timer?
     private var worker: Process?
     private var lastSpeech: Date?
@@ -29,7 +35,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     private var partial = ""
     private var inCall = false
     private var ending = false
-    private var clip: URL?
+
     private var listening = false
 
     static var voices: [Payload] {
@@ -45,12 +51,27 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     override init() {
         super.init()
         synth.delegate = self
+        local.event = { [weak self] e in self?.emit(e) }
+        local.done = { [weak self] message in
+            guard let self else { return }
+            self.speaking(false)
+            self.emit(["type": "speakEnd", "error": message ?? ""])
+        }
     }
-    func speak(text: String, name: String, rate: Double) {
+    func speak(text: String, name: String, rate: Double, pitch: Double, style: String) throws {
         silence()
+        if name.hasPrefix("local/") {
+            try local.start(text: text, voice: name, rate: rate, pitch: pitch, style: style)
+            speaking(true)
+            return
+        }
         let utterance = AVSpeechUtterance(string: String(text.prefix(3500)))
         utterance.voice = AVSpeechSynthesisVoice(identifier: name) ?? AVSpeechSynthesisVoice(language: "zh-CN")
-        utterance.rate = Float(min(0.64, max(0.32, rate)))
+        let shifts: [String: Double] = ["bright": 0.055, "calm": -0.055, "soft": -0.02]
+        let offset: Double = shifts[style] ?? 0.0
+        utterance.pitchMultiplier = Float(min(1.35, max(0.7, pitch + offset)))
+        utterance.rate = Float(
+            min(0.64, max(0.32, rate + (style == "bright" ? 0.02 : (style == "soft" ? -0.04 : 0)))))
         phrase = utterance
         speaking(true)
         #if SOULDOCK_TEST
@@ -74,7 +95,8 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     }
     func silence() {
         phrase = nil
-        synth.stopSpeaking(at: .immediate)
+        local.cancel()
+        if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
         speaking(false)
     }
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
@@ -86,15 +108,29 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    func start(kind: String, call: Bool) async throws {
+    nonisolated func speechSynthesizer(
+        _ synth: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange, utterance: AVSpeechUtterance
+    ) {
+        Task { @MainActor [weak self] in
+            guard let self, self.phrase === utterance else { return }
+            self.emit(["type": "outputLevel", "level": 0.44 + Double(range.location % 6) * 0.08])
+        }
+    }
+
+    func start(kind: String, call: Bool, gap: Double, captureID: String) async throws {
         cancel()
         let id = session
         inCall = call
+        self.captureID = captureID
+        self.gap = min(2.7, max(0.55, gap))
+        mlx = kind == "mlx"
         #if SOULDOCK_TEST
         // A test build must not open the microphone, even if its fixture is missing.
         guard let clip = testClip else { throw DockError("No test WAV fixture supplied") }
         testTurns += 1
+        listening = true
         if testTurns > 1 { return }
+        emit(["type": "inputLevel", "level": 0.72, "voiced": true, "captureID": captureID])
         let (worker, start) = try Self.transcribe(clip) { [weak self] text in
             Task { @MainActor in
                 guard let self, self.session == id else { return }
@@ -104,7 +140,10 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         self.worker = worker
         start()
         #else
-        if kind == "mlx" { try Self.checkMLX() }
+        if mlx { try Self.checkMLX() }
+        guard AVCaptureDevice.default(for: .audio) != nil else {
+            throw DockError("找不到输入设备。请在系统设置的声音中选择麦克风。")
+        }
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
             throw DockError("请在「隐私与安全性 → 麦克风」允许 SoulDock 使用麦克风。")
         }
@@ -118,18 +157,49 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         }
         do {
             if kind == "mlx" {
-                try startRecorder()
+                try startInput()
             } else {
                 try startNative(locale: kind == "en-US" ? kind : "zh-CN", id: id)
             }
             listening = true
             started = Date()
-            timer = Timer.scheduledTimer(withTimeInterval: 0.16, repeats: true) { [weak self] _ in
+            lastData = started
+            timer = Timer.scheduledTimer(withTimeInterval: 0.085, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.tick(id) }
             }
         } catch {
             cancel()
             throw error
+        }
+        #endif
+    }
+
+    func testInput() async throws {
+        cancel()
+        let id = session
+        #if SOULDOCK_TEST
+        emit(["type": "meterCheck", "level": 0.8, "done": true, "ok": true])
+        #else
+        guard await AVCaptureDevice.requestAccess(for: .audio) else {
+            throw DockError("未授权，请点击麦克风权限设置。")
+        }
+        guard session == id else { return }
+        do { try startInput() } catch {
+            cancel()
+            throw error
+        }
+        var top = 0.0
+        Task { @MainActor [weak self] in
+            for _ in 0..<50 {
+                try? await Task.sleep(for: .milliseconds(90))
+                guard let self, self.session == id, let mic = self.micro else { return }
+                let level = mic.state.level
+                top = max(top, level)
+                self.emit(["type": "meterCheck", "level": level, "done": false])
+            }
+            guard let self, self.session == id else { return }
+            self.cancel()
+            self.emit(["type": "meterCheck", "level": top, "done": true, "ok": top > 0.21])
         }
         #endif
     }
@@ -144,12 +214,6 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         req.shouldReportPartialResults = true
         req.requiresOnDeviceRecognition = r.supportsOnDeviceRecognition
         req.addsPunctuation = true
-        let audio = AVAudioEngine()
-        let source = audio.inputNode
-        let fmt = source.outputFormat(forBus: 0)
-        guard fmt.channelCount > 0, fmt.sampleRate > 0 else { throw DockError("没有可用的麦克风。") }
-        source.installTap(onBus: 0, bufferSize: 1024, format: fmt) { buffer, _ in req.append(buffer) }
-        engine = audio
         recognition = r.recognitionTask(with: req) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString ?? ""
             let complete = result?.isFinal == true
@@ -158,79 +222,94 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
                 if !text.isEmpty && partial != text {
                     lastSpeech = Date()
                     partial = text
-                    emit(["type": "speech", "text": text, "final": false])
+                    emit(["type": "speech", "text": text, "final": false, "captureID": captureID])
                 }
-                if complete || error != nil { finishText(partial) }
+                if complete || error != nil {
+                    if partial.isEmpty && error != nil && !ending && -started.timeIntervalSinceNow < 3 {
+                        finishText("", error: "系统听写没有返回文本，请在通话设置选择本机 MLX Whisper。")
+                    } else {
+                        finishText(partial)
+                    }
+                }
             }
         }
-        audio.prepare()
-        try audio.start()
+        try startInput(req)
     }
-
-    private func startRecorder() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
-            UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(
-            at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let u = dir.appendingPathComponent("turn.wav")
-        clip = u
-        let r = try AVAudioRecorder(
-            url: u,
-            settings: [
-                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000.0, AVNumberOfChannelsKey: 1,
-                AVLinearPCMBitDepthKey: 16, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsFloatKey: false,
-            ])
-        r.isMeteringEnabled = true
-        guard r.record() else { throw DockError("无法开始录音，请检查输入设备。") }
-        recorder = r
+    private func startInput(_ req: SFSpeechAudioBufferRecognitionRequest? = nil) throws {
+        let audio = AVAudioEngine()
+        let source = audio.inputNode
+        let fmt = source.outputFormat(forBus: 0)
+        let capture = try Microphone(format: fmt)
+        micro = capture
+        source.installTap(onBus: 0, bufferSize: 1024, format: fmt) { buffer, _ in
+            capture.ingest(buffer)
+            req?.append(buffer)
+        }
+        engine = audio
+        audio.prepare()
+        do { try audio.start() } catch {
+            throw DockError("无法启动麦克风，请检查系统输入设备或切换音频设备后重试。")
+        }
     }
 
     private func tick(_ id: UUID) {
-        guard id == session, !ending else { return }
-        recorder?.updateMeters()
-        if let recorder, recorder.averagePower(forChannel: 0) > -40 { lastSpeech = Date() }
-        let duration = -started.timeIntervalSinceNow
-        if duration > 55 || (duration > 13 && lastSpeech == nil)
-            || (inCall && -(lastSpeech?.timeIntervalSinceNow ?? 0) > 1.3)
+        guard id == session, !ending, let state = micro?.state else { return }
+        if state.seconds != lastFrames {
+            lastFrames = state.seconds
+            lastData = Date()
+        }
+        if state.broken || -lastData.timeIntervalSinceNow > 5 {
+            finishText("", error: "没有收到麦克风数据。请在系统设置中选择正确的输入设备，再点麦克风重试。")
+            return
+        }
+        emit([
+            "type": "inputLevel", "level": state.level, "voiced": state.voiced,
+            "seconds": state.seconds, "captureID": captureID,
+        ])
+        if inCall
+            && (mlx
+                ? (state.voiced && state.silence > gap)
+                : (!partial.isEmpty && -(lastSpeech?.timeIntervalSinceNow ?? 0) > gap))
         {
-            finish()
+            finish(manual: false)
+        } else if state.seconds > 52 {
+            if inCall && mlx && !state.voiced { micro?.reset() } else { finish(manual: false) }
         }
     }
 
-    func finish() {
+    func finish(manual: Bool = true) {
         guard !ending else { return }
         guard listening else {
-            cancel()
-            emit(["type": "speech", "text": "", "final": true])
+            finishText("")
             return
         }
         ending = true
+        timer?.invalidate()
         let id = session
-        if let recorder, let clip {
-            recorder.stop()
-            self.recorder = nil
+        emit(["type": "transcribing", "captureID": captureID])
+        stopInput()
+        if mlx {
+            guard let audio = micro?.wav(manual: manual) else {
+                finishText("")
+                return
+            }
+            micro = nil
             do {
-                let audio = try Data(contentsOf: clip)
-                removeClip()
-                guard lastSpeech != nil || !inCall else {
-                    finishText("")
-                    return
-                }
-                let (process, output) = try Self.transcribe(audio) { [weak self] result in
+                let (p, output) = try Self.transcribe(audio) { [weak self] text in
                     Task { @MainActor in
                         guard let self, self.session == id else { return }
-                        self.finishText(result ?? "", error: result == nil ? "本地识别失败，请检查 MLX 安装。" : "")
+                        self.finishText(text ?? "", error: text == nil ? "本地转写失败，可在通话中切换到系统听写。" : "")
                     }
                 }
-                worker = process
+                worker = p
                 output()
-            } catch { finishText("", error: "无法读取本次录音。") }
-        } else {
-            stopInput()
+            } catch { finishText("", error: "本机语音识别不可用。请切换到系统听写。") }
         }
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(self?.worker == nil ? 1.5 : 45))
-            if let self, self.session == id { self.finishText(self.partial) }
+            try? await Task.sleep(for: .seconds(self?.worker == nil ? 2.5 : 45))
+            if let self, self.session == id {
+                self.finishText(self.partial, error: self.worker == nil ? "" : "本地转写超时，点麦克风重试。")
+            }
         }
     }
     private func stopInput() {
@@ -240,13 +319,10 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         request?.endAudio()
         request = nil
     }
-    private func removeClip() {
-        if let clip { try? FileManager.default.removeItem(at: clip.deletingLastPathComponent()) }
-        clip = nil
-    }
     private func finishText(_ text: String, error: String = "") {
+        let selected = captureID
         cancel()
-        emit(["type": "speech", "final": true, "text": text, "error": error])
+        emit(["type": "speech", "final": true, "text": text, "error": error, "captureID": selected])
     }
     func cancel() {
         session = UUID()
@@ -256,11 +332,10 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         recognition?.cancel()
         recognition = nil
         recognizer = nil
-        recorder?.stop()
-        recorder = nil
+        micro = nil
+        lastFrames = 0
         if worker?.isRunning == true { worker?.terminate() }
         worker = nil
-        removeClip()
         partial = ""
         lastSpeech = nil
         ending = false

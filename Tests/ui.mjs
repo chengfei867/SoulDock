@@ -64,13 +64,24 @@ await page.addInitScript(() => {
         postMessage: async req => {
           switch (req.action) {
             case 'boot':
-              return { ...conn, voices: [] }
+              return {
+                ...conn,
+                voices: [],
+                localSpeakers: [
+                  { id: 'local/dragon', name: '白龙 · 温柔清亮', lang: 'zh-CN' },
+                  { id: 'local/whale', name: '大肥鱼 · 俏皮明快', lang: 'zh-CN' },
+                ],
+              }
             case 'connect':
               conn = {
                 base: req.base,
                 model: '',
                 models: [
                   'GPT',
+                  'gpt-demo-2',
+                  'gpt-demo-3',
+                  'DeepSeek-mini',
+                  'DeepSeek-max',
                   'GLM 4.0',
                   'Kimi Pro',
                   'Opus 4',
@@ -113,11 +124,47 @@ await page.addInitScript(() => {
             case 'art':
               art.set(req.model, req.art)
               return true
+            case 'permissions':
+              return { mic: 'allowed', camera: 'new', screen: 'picker', speech: 'available' }
+            case 'testInput':
+              setTimeout(() => emit('meterCheck', { level: 0.72, done: true, ok: true }), 120)
+              return true
             case 'listen':
-              setTimeout(() => emit('speech', { text: '今天的天气', final: true }), 120)
+              if (req.call && window.rejectMic) throw Error('麦克风权限被拒绝')
+              if (!req.call || !window.callListened) {
+                if (req.call) window.callListened = true
+                setTimeout(
+                  () => emit('speech', { captureID: req.captureID, text: '今天的天气', final: true }),
+                  120,
+                )
+              }
               return true
             case 'speak':
               setTimeout(() => emit('speakEnd'), 200)
+              return true
+            case 'startVisual':
+            case 'visualFrame': {
+              if (window.denyCamera && req.kind === 'camera') throw Error('相机权限被拒绝')
+              if (window.cancelWindow && req.kind === 'window') return null
+              const frame = document.createElement('canvas')
+              frame.width = 720
+              frame.height = 450
+              const ctx = frame.getContext('2d')
+              ctx.fillStyle = '#fcfcff'
+              ctx.fillRect(0, 0, 720, 450)
+              if (req.kind === 'window') {
+                ctx.fillStyle = '#ea393f'
+                ctx.beginPath()
+                ctx.arc(360, 225, 132, 0, Math.PI * 2)
+                ctx.fill()
+              } else {
+                ctx.fillStyle = '#206de8'
+                ctx.fillRect(215, 90, 275, 275)
+              }
+              return { seq: 1, image: frame.toDataURL('image/jpeg', 0.92).split(',')[1] }
+            }
+            case 'endVisual':
+              window.stops = (window.stops || 0) + 1
               return true
             case 'capture':
               return ''
@@ -214,22 +261,103 @@ try {
   await wait('#actor canvas')
   await act('personalize')
   await act('resetArt')
-  await wait('#actor svg')
+  await wait('#actor .art-empty')
   await act('close')
   await act('settings')
   await page.click('[data-section=audio]')
+  await wait('[data-action=testInput]')
+  await act('testInput')
+  await page.waitForFunction(() =>
+    document.querySelector('.meter-test small').innerText.includes('有输入'),
+  )
   await shot('audio')
   await page.click('#audio .primary')
   await page.locator('dialog').waitFor({ state: 'hidden' })
+  await act('models')
+  assert.equal(await page.locator('[data-family=gpt]').count(), 1)
+  assert.equal(await page.locator('[data-family=gpt] option').count(), 3)
+  const selected = page.locator('[data-family=gpt] select')
+  await selected.selectOption({ label: 'gpt-demo-2' })
+  await page.waitForFunction(
+    () => document.querySelector('#current strong').textContent === 'gpt-demo-2',
+  )
+  await act('models')
+  await shot('families')
+  await act('close')
+  await page.fill('#input', '保留这条草稿')
   await act('call')
   await wait('[data-action=startCall]')
-  await act('close')
+  await shot('voice')
+  await act('startCall')
+  await wait('.caption[data-role=assistant]')
+  await page.waitForFunction(() => document.body.classList.contains('listening'))
+  await act('liveMic')
+  await act('liveCamera')
+  await wait('[data-feed=camera] img')
+  await act('liveScreen')
+  await wait('[data-feed=window] img')
+  await page.waitForFunction(() => !document.querySelector('#look').disabled)
+  await shot('dual-preview')
+  await act('look')
+  await page.waitForFunction(() => document.querySelector('.delivered'))
+  assert.ok(await page.evaluate(() => window.messages.at(-1).image.length > 2000))
+  await shot('sent')
+  await act('liveAudio')
+  await wait('#audio [name=vision]')
+  await shot('call-settings')
+  await page.selectOption('#audio [name=vision]', { label: 'Kimi Pro' })
+  await page.click('#audio .primary')
+  await page.locator('#modal').waitFor({ state: 'hidden' })
+  await act('liveScreen')
+  await page.locator('[data-feed=window]').waitFor({ state: 'hidden' })
+  await page.fill('#typed-turn', '请看镜头')
+  await page.press('#typed-turn', 'Enter')
+  await page.waitForFunction(() => window.messages.at(-1).prompt === '请看镜头')
+  assert.equal(await page.evaluate(() => window.messages.at(-1).vision), 'Kimi Pro')
+  await act('leave')
+  await wait('#input')
+  assert.equal(await page.inputValue('#input'), '保留这条草稿')
+  await page.evaluate(() => {
+    window.denyCamera = true
+    window.rejectMic = true
+    window.cancelWindow = true
+  })
+  await act('videoCall')
+  await wait('#call-note')
+  assert.match(await page.locator('#call-note').innerText(), /相机/)
+  await act('startCall')
+  await page.waitForFunction(() => document.querySelector('#call-note').innerText.includes('麦克风'))
+  await page.fill('#typed-turn', '我没有麦克风')
+  await act('sendTurn')
+  await wait('.caption[data-role=assistant]')
+  await shot('mic-denied-recover')
+  await page.evaluate(() => window.receive({ type: 'suspend' }))
+  await page.waitForFunction(() => document.querySelector('#elapsed')?.innerText === '已暂停')
+  assert.ok(await page.locator('#room').isVisible())
+  await act('leave')
+  await act('shareCall')
+  await wait('#call-note')
+  await page.keyboard.press('Escape')
+  await wait('#input')
+  assert.ok(await page.evaluate(() => window.stops >= 4))
+  await page.evaluate(() => {
+    window.denyCamera = false
+    window.rejectMic = false
+    window.cancelWindow = false
+  })
   for (const [width, height] of [
     [810, 580],
     [1440, 920],
   ]) {
     await page.setViewportSize({ width, height })
     await shot('chat-' + width)
+    await act('shareCall')
+    await wait('[data-feed=window] img')
+    await act('liveCamera')
+    await wait('[data-feed=camera] img')
+    await shot('call-' + width)
+    assert.ok(await page.locator('.dial-action').isVisible())
+    await act('leave')
     assert.ok(await page.locator('.send').isVisible())
     await act('models')
     await shot('picker-' + width)

@@ -276,7 +276,6 @@ small,
 #actor:active:not(:disabled) {
   transform: none;
 }
-#actor .puppet,
 .portrait-image,
 .rig {
   display: block;
@@ -284,10 +283,6 @@ small,
   height: 100%;
   object-fit: contain;
   object-position: center bottom;
-}
-#actor .puppet {
-  overflow: visible;
-  filter: hue-rotate(var(--hue)) drop-shadow(0 15px 16px #3f308d30);
 }
 .haze {
   background: linear-gradient(transparent 59%, #31306320 68%, #24234ccd 82%, #212147f5 100%);
@@ -368,11 +363,10 @@ small,
 }
 .face svg,
 .mini svg,
-.welcome-face svg.puppet,
 .tile-art svg {
   width: 100%;
   height: 100%;
-  filter: hue-rotate(var(--hue));
+  filter: none;
 }
 .browse {
   padding: 0 11px 0 13px;
@@ -633,9 +627,6 @@ input[type='checkbox'] {
   box-shadow:
     0 0 0 6px #ffffff,
     0 5px 24px #6c66a822;
-}
-.welcome-face .puppet {
-  border-radius: 50%;
 }
 .welcome-face .Sparkles {
   position: absolute;
@@ -1057,9 +1048,6 @@ dialog::backdrop {
 .tile-art svg {
   transition: transform 0.2s;
 }
-.tile:hover .puppet {
-  transform: scale(1.06) translateY(-1%);
-}
 .tile strong {
   display: block;
   margin: 7px 0 2px;
@@ -1098,6 +1086,9 @@ dialog::backdrop {
   margin-bottom: 16px;
 }
 .tabstrip {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
   margin: 2px 26px 10px;
   background: var(--soft);
   padding: 4px;
@@ -1273,9 +1264,6 @@ body.pet {
   height: 29px;
   border-radius: 50%;
 }
-.ponder #actor .head {
-  animation-duration: 1.9s;
-}
 #pet-line {
   margin: 4px auto;
   width: 95%;
@@ -1294,126 +1282,8 @@ body.pet {
 #pet-line:empty {
   display: none;
 }
-.smile-eye,
-.mouth-open {
-  opacity: 0;
-}
-#actor .breath {
-  animation: breathe 4.6s ease-in-out infinite;
-  transform-origin: 240px 548px;
-}
-#actor .head {
-  animation: nod 6s ease-in-out infinite;
-  transform-origin: 240px 336px;
-}
-#actor .wing {
-  animation: sway 5.4s ease-in-out infinite;
-  transform-origin: 240px 467px;
-}
-#actor .lock {
-  animation: lock 3.9s ease-in-out infinite;
-  transform-origin: 115px 141px;
-}
-#actor .eyelid {
-  animation: blink 5.4s linear infinite;
-  transform-origin: 180px 247px;
-}
-#actor .look {
-  transform: translate(calc(var(--lookX) * var(--sign)), var(--lookY));
-  transition: transform 0.15s;
-}
-#actor .relic {
-  animation: hovering 3s ease-in-out infinite;
-}
-.delighted #actor .smile-eye {
-  opacity: 1;
-}
-.delighted #actor .eyelid {
-  opacity: 0;
-}
-.speaking #actor .mouth-open {
-  opacity: 1;
-  transform-origin: 240px 303px;
-  animation: talk 0.31s ease-in-out infinite alternate;
-}
-.speaking #actor .mouth {
-  opacity: 0;
-}
 .twinkle {
   animation: pulse 3.4s ease-in-out alternate infinite;
-}
-@keyframes breathe {
-  0%,
-  100% {
-    transform: translateY(1px);
-  }
-  50% {
-    transform: translateY(-5px) scale(1.003, 1.007);
-  }
-}
-@keyframes sway {
-  0%,
-  100% {
-    transform: scaleX(1);
-  }
-  50% {
-    transform: scale(0.97, 1.04);
-  }
-}
-@keyframes lock {
-  0%,
-  100% {
-    transform: rotate(-1deg);
-  }
-  50% {
-    transform: rotate(1.4deg);
-  }
-}
-@keyframes nod {
-  0%,
-  100% {
-    transform: rotate(calc(var(--nod) + var(--tilt)));
-  }
-  48% {
-    transform: rotate(calc(var(--tilt) - 1.7deg)) translateY(3px);
-  }
-}
-@keyframes blink {
-  0%,
-  40%,
-  44%,
-  92%,
-  96%,
-  100% {
-    transform: scaleY(1);
-  }
-  42%,
-  94% {
-    transform: scaleY(0.04);
-  }
-}
-@keyframes hovering {
-  0%,
-  100% {
-    transform: translateY(3px);
-  }
-  50% {
-    transform: translateY(-4px);
-  }
-}
-@keyframes talk {
-  0% {
-    transform: scale(0.88, 0.16);
-  }
-  48% {
-    transform: scale(0.88, 1.1);
-  }
-  67% {
-    transform: scale(0.9, 0.33);
-  }
-  100% {
-    transform: scale(0.96, 0.87);
-  }
 }
 @keyframes arrive {
   from {
@@ -1546,9 +1416,6 @@ body.pet {
   display: flex;
   gap: 8px;
 }
-.static-art .twinkle {
-  animation: none;
-}
 .static-art #actor {
   height: 76%;
   bottom: 7%;
@@ -1643,14 +1510,6 @@ body.pet {
   font-weight: 560;
 }
 .source-preview .photo-thumb,
-.source-preview .puppet {
-  margin: 0 auto 4px;
-  width: 66px;
-  height: 66px;
-  border-radius: 50%;
-  background: #f3f1ff;
-  border: 1px solid #e3e2f2;
-}
 .collection section {
   border-top: 1px solid var(--line);
   padding: 17px 0 2px;

@@ -1,8 +1,7 @@
 # SoulDock
 
-A native macOS companion for a model of your choice. Each exact model ID has its own animated character, conversation history, pinned notes and preferences. Use a gateway, connect directly to a provider, or run a local server. The interface is currently in Simplified Chinese.
+A native macOS companion for a model of your choice. Each model family has one card with a version selector. Conversation history, pinned notes and preferences are stored per exact model ID. Use a gateway, connect directly to a provider, or run a local server. The interface is currently in Simplified Chinese.
 
-![Original SoulDock companions](companions.png)
 
 ## Build and launch
 
@@ -22,9 +21,13 @@ The default route supports Chat Completions and selects Messages for Claude-styl
 
 For a text-only companion, select a vision helper from the same service under the avatar's pencil icon. This optional setting adds one call per image. The helper sees only the image and a fixed instruction. Your companion gets the resulting text description and keeps the conversation context.
 
-Voice calls use turn-based transcription, model inference and local speech synthesis. Apple speech services can use online recognition when on-device recognition is unavailable. Install optional local MLX Whisper on Apple silicon with `bash scripts/install-voice.sh`, then choose it in voice preferences. Voice mode defaults to audio only. When you opt into a camera or a single window, one still image is sent along with each spoken turn. Ordinary attachments are previewed before sending.
+## Calls and portraits
 
-The app ships with original layered vector puppets. For optional personal, non-commercial stills from the community, use the palette button in the upper left and review [the sources and terms](PORTRAITS.md). The fixed set of 12 images is downloaded from GitHub only on request, verified locally and stored separately. Versions in a family share a portrait with different constellation marks. You can import your own PNG, JPEG or Banana Live2D `rig.json` plus local textures. Cubism `.moc3` files are not supported. Artwork from other projects is not bundled.
+Open the voice, video or screen-sharing page with the buttons at the top. The camera and a window or display can run at the same time. The preview stays local. A spoken turn, typed question or explicit “look now” request sends one still image. When both sources are on, the image shows screen on the left and camera on the right. You can stop either source independently. The microphone is optional. Hiding or minimizing the app turns off media capture. Re-enable devices to resume.
+
+The voice panel offers a local input meter test, permission links, voice preview, timing and intonation. Install optional offline recognition on Apple silicon with `bash scripts/install-voice.sh`. Use `python3 scripts/install-voices.py` for the optional local synthesis pack, including two community reference voices for personal, noncommercial use. See the [voice credits](VOICES.md). Restart SoulDock after installation.
+
+Use the palette button at the upper left for the community portrait pack. Review the [credits and usage terms](PORTRAITS.md) before downloading. Neither fan artwork nor voice samples are bundled with the code. The app displays a model name when a portrait is unavailable. Community stills stay unchanged during calls. Voice meters, status rings and click reactions provide feedback. You can import your own PNG, JPEG or Banana Live2D `rig.json` plus local textures. Cubism `.moc3` files are not supported.
 
 ## Data and licensing
 

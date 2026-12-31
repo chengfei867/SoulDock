@@ -1,6 +1,6 @@
 import { $, icon, button, escape as e, modal, dialogTitle, day, clock } from './ui.js'
-import { character, families, examples } from './cast.js'
-import { thumbnail, community, seal } from './community.js'
+import { character, families } from './cast.js'
+import { thumbnail, community } from './community.js'
 
 export function connection(profile, inline = false) {
   const entered = !!profile.base
@@ -34,35 +34,8 @@ export function connection(profile, inline = false) {
     </form>`
 }
 
-export function modelPicker(s) {
-  const list = s.conn.base ? s.conn.models : examples
-  modal(
-    `${dialogTitle('切换伙伴', s.conn.base ? `${list.length} 个模型 · 每位伙伴有独立的对话和记忆` : '预览不同模型的形象。连接服务后将显示实际可用的模型。')}
-    <div class="searchrow"><label class="search">${icon('Search', 18)}<input id="search" aria-label="搜索模型或伙伴" placeholder="搜索模型或伙伴" spellcheck="false"></label>
-    ${s.conn.base ? button('refresh', 'RefreshCw', '刷新模型列表', 'subtle') : ''}
-    <button class="soft" data-action="settings">${icon('Plus', 16)}${s.conn.base ? '添加模型' : '连接服务'}</button></div>
-    <div id="model-list" class="tiles"></div>`,
-    'gallery',
-  )
-  function render() {
-    const filter = $('#search').value.trim().toLowerCase()
-    $('#model-list').innerHTML =
-      list
-        .map((id, i) => {
-          const profile = s.meta[id] || {}
-          const c = character(id, profile.cast)
-          const name = profile.name || c.name
-          if (![id, name, c.role, c.id].some(str => str.toLowerCase().includes(filter))) return ''
-          return `<button class="tile ${s.conn.model === id ? 'selected' : ''}" data-model-index="${i}" title="${e(id)}" aria-pressed="${s.conn.model === id}" style="--tint:${c.light};--color:${c.accent}">
-        <span class="tile-art">${thumbnail(c)}${community(c) ? seal(c) : ''}</span><strong>${e(name)} <em>${c.version}</em></strong>
-        <span class="tile-model">${e(id)}</span>${s.conn.model === id ? icon('Check', 16) : ''}</button>`
-        })
-        .join('') || '<div class="empty-state">没有匹配的伙伴</div>'
-  }
-  render()
-  $('#search').addEventListener('input', render)
-  $('#search').focus()
-}
+export { modelPicker } from './families.js'
+import { voiceForm } from './voicing.js'
 
 export function settings(s, section = 'network') {
   const c = s.character,
@@ -85,13 +58,13 @@ export function settings(s, section = 'network') {
     $('.form-body').innerHTML = `<form id="personalize">
       <div class="artchoice"><div class="tile-art" style="--tint:${c.light}">${thumbnail(c)}</div>
       <div><h3>${e(s.conn.model)}</h3>
-      <p>${s.art ? '已使用自定义素材' : community(c) ? '社区静态立绘' : '内置动态立绘'} · 本地保存</p>
+      <p>${s.art ? '已使用自定义素材' : community(c) ? '社区静态立绘' : '可导入本地形象'} · 本地保存</p>
       <div class="button-row"><button type="button" class="soft" data-action="art">${icon('Images', 15)}导入形象</button>
       ${s.art ? '<button type="button" class="link" data-action="resetArt">恢复默认</button>' : ''}</div></div></div>
       <small>支持透明 PNG、JPEG 和 Banana Live2D 的 rig.json。请使用有权使用的本地素材。</small>
       <div class="connection-row">
         <label>称呼<input name="name" value="${e(p.name)}" placeholder="${c.name}" maxlength="24"></label>
-        <label>内置形象<select name="cast"><option value="">自动匹配</option>${families.map(a => `<option value="${a.id}" ${p.cast === a.id ? 'selected' : ''}>${a.name} · ${a.role}</option>`).join('')}</select></label>
+        <label>社区形象<select name="cast"><option value="">按模型匹配</option>${families.map(a => `<option value="${a.id}" ${p.cast === a.id ? 'selected' : ''}>${a.name} · ${a.role}</option>`).join('')}</select></label>
       </div>
       <label>性格与说话方式<textarea rows="4" name="persona" maxlength="2500" placeholder="${e(c.personality)}">${e(p.persona)}</textarea></label>
       <label>本模型的接口协议<select name="protocol"><option value="">跟随服务</option>
@@ -120,14 +93,7 @@ export function settings(s, section = 'network') {
     </form>`
     return
   }
-  $('.form-body').innerHTML = `<form id="audio"><h3>${e(p.name || c.name)} 的声音</h3>
-    <label>系统声线<select name="voice"><option value="">跟随中文默认声线</option>${s.voices.map(v => `<option value="${e(v.id)}" ${p.voice === v.id ? 'selected' : ''}>${e(v.name)} · ${e(v.lang)}</option>`).join('')}</select></label>
-    <div class="button-row"><label class="check"><input name="auto" type="checkbox" ${p.auto ? 'checked' : ''}>收到回复时自动朗读</label>
-    <button type="button" class="soft" data-action="sample">${icon('Play', 15)}试听</button></div>
-    <label>语速<input type="range" min="0.32" max="0.64" step="0.02" name="rate" value="${p.rate || 0.48}"></label>
-    <label>语音输入<select name="recognizer"><option value="system">Apple 听写 · 中文</option><option value="en-US" ${p.recognizer === 'en-US' ? 'selected' : ''}>Apple 听写 · 英文</option><option value="mlx" ${p.recognizer === 'mlx' ? 'selected' : ''}>MLX Whisper · 本地</option></select></label>
-    <small>系统听写优先使用设备端识别，部分语言需要 Apple 在线服务。${s.localVoice ? '已检测到本地 MLX Whisper。' : 'MLX Whisper 须先按 README 安装。'}单次听写会填入草稿，语音通话模式会自动发送转写。</small>
-    <div class="form-footer"><button class="primary">保存设置</button></div></form>`
+  $('.form-body').innerHTML = voiceForm(s)
 }
 
 export function history(s) {

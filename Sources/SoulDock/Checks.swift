@@ -64,6 +64,9 @@ extension Desktop {
                 }
                 trace("PASS " + phase + " " + ((result["summary"] as? String) ?? ""))
             }
+            if env["SOULDOCK_TEST_WINDOW"] == "1", #available(macOS 14.4, *) {
+                try await checkWindowStream()
+            }
             try await check("preview")
             if let archive = env["SOULDOCK_TEST_PORTRAITS"] {
                 if archive == "online" {
@@ -71,7 +74,6 @@ extension Desktop {
                 } else {
                     try await bridge.community.install(from: URL(fileURLWithPath: archive))
                 }
-                try bridge.community.enable(false)
                 try await check("reloadPack")
                 try await check("personal")
                 try await snapshot("personal", view: page)
@@ -79,11 +81,17 @@ extension Desktop {
                 try await snapshot("deepseek", view: page)
                 try await check("family")
                 try await snapshot("families", view: page)
-                try await check("builtIn")
-                try await check("communityAgain")
+                try await check("returnChat")
+
             }
             if !root.isEmpty {
                 try await check("connect", settings)
+                try await check("groups")
+                try await snapshot("groups", view: page)
+                try await check("returnChat")
+                try await check("devices")
+                try await snapshot("devices", view: page)
+                try await check("returnChat")
                 if let guide = env["SOULDOCK_TEST_GUIDE"], let image = env["SOULDOCK_TEST_IMAGE"],
                     let names = env["SOULDOCK_TEST_TARGETS"]
                 {
@@ -113,20 +121,40 @@ extension Desktop {
                     }
                 }
                 if let fixture = env["SOULDOCK_TEST_WAV"] {
-                    bridge.voice.testClip = try Data(contentsOf: URL(fileURLWithPath: fixture))
+                    bridge.voice.testClip = try audioFixture(URL(fileURLWithPath: fixture))
                     if let image = env["SOULDOCK_TEST_IMAGE"] {
                         bridge.visual.fixture = try Pictures.encode(Data(contentsOf: URL(fileURLWithPath: image)))
                     }
-                    try await check("call", ["visual": bridge.visual.fixture != nil])
-                    guard bridge.voice.framesProduced > 0, bridge.voice.testTurns == 2 else {
+                    if let second = env["SOULDOCK_TEST_CAMERA"] {
+                        bridge.visual.secondFixture = try Pictures.encode(
+                            Data(contentsOf: URL(fileURLWithPath: second)))
+                    }
+                    try await check(
+                        "call",
+                        ["visual": bridge.visual.fixture != nil, "dual": bridge.visual.secondFixture != nil])
+                    try await snapshot("voice-room", view: page)
+                    try await check("hangup")
+                    if bridge.visual.secondFixture != nil {
+                        try await check("twoFrames")
+                        try await snapshot("dual-sources", view: page)
+                        try await check("finishPreview")
+                    }
+                    let nframes = bridge.voice.framesProduced + bridge.voice.local.testFrames
+                    guard nframes > 0, bridge.voice.testTurns == 2 else {
                         throw DockError("System speech output or conversation loop failed.")
                     }
                     trace(
-                        "PASS system TTS (silent sink), \(bridge.voice.framesProduced) frames and automatic re-arm")
+                        "PASS TTS (silent sink), \(nframes) frames and automatic re-arm")
                 }
                 try await check("disconnect")
             }
         } catch {
+            if let page {
+                let js =
+                    "return JSON.stringify({phase:document.querySelector('#call-phase')?.textContent,active:!!document.querySelector('.recording'),failed:!!document.querySelector('.theirs .failed'),pending:!!document.querySelector('.ponder'),audio:!!document.querySelector('.speaking'),caption:document.querySelector('.caption:last-child span')?.textContent?.length,note:document.querySelector('#call-note span')?.textContent?.slice(0,120)})"
+                if let status = try? await evaluate(js, in: page) as? String { trace("Diagnostic " + status) }
+                try? await snapshot("failed", view: page)
+            }
             if let e = error as? DockError {
                 trace("FAIL " + e.message)
             } else {

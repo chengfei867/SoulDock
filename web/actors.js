@@ -1,6 +1,6 @@
 import { createPlayer, parseRigManifest } from 'banana-live2d-player'
 import { community, stillPortrait } from './community.js'
-import { portrait } from './portrait.js'
+import { icon, escape as e } from './ui.js'
 
 let player,
   frame,
@@ -11,13 +11,16 @@ export async function mount(container, character, artwork) {
   player = null
   cancelAnimationFrame(frame)
   container.classList.remove('has-still')
-  container.innerHTML = portrait(character)
+  const placeholder = () => {
+    container.innerHTML = `<span class="art-empty" data-key="${e(character.id)}">${icon('Images', 28)}<strong>${e(character.name)}</strong><small>查看社区立绘</small></span>`
+  }
+  placeholder()
   if (!artwork && community(character)) {
     container.replaceChildren()
     try {
       await stillPortrait(container, character, () => version === renderVersion)
     } catch {
-      if (version === renderVersion) container.innerHTML = portrait(character)
+      if (version === renderVersion) placeholder()
     }
     return
   }
@@ -59,8 +62,13 @@ export async function mount(container, character, artwork) {
   function tick(now) {
     const delta = now - last
     if (delta >= 32) {
-      const speaking = document.body.classList.contains('speaking')
-      next.setParam('ParamMouthOpenY', speaking ? 0.48 + 0.35 * Math.sin(now / 63) : 0)
+      const speaking =
+        document.body.classList.contains('speaking') && !document.body.classList.contains('rendering')
+      const value = Number(document.documentElement.style.getPropertyValue('--mouth-level'))
+      next.setParam(
+        'ParamMouthOpenY',
+        speaking ? (value > 0.04 ? value : 0.48 + 0.35 * Math.sin(now / 63)) : 0,
+      )
       next.step(Math.min(0.06, delta / 1000))
       last = now
     }
@@ -69,17 +77,22 @@ export async function mount(container, character, artwork) {
   frame = requestAnimationFrame(tick)
 }
 export function follow(e) {
-  const rect = document.querySelector('#actor')?.getBoundingClientRect()
-  if (!rect) return
-  const x = Math.min(1, Math.max(-1, (e.clientX - rect.left - rect.width * 0.5) / rect.width))
-  const y = Math.min(1, Math.max(-1, (e.clientY - rect.top - rect.height * 0.4) / rect.height))
-  document.documentElement.style.setProperty('--lookX', x * 5 + 'px')
-  document.documentElement.style.setProperty('--lookY', y * 3 + 'px')
-  document.documentElement.style.setProperty('--tilt', x * 2.8 + 'deg')
+  const stage = document.getElementById('stage')
+  if (!stage || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const rect = stage.getBoundingClientRect()
+  const px = Math.max(-1, Math.min(1, ((e.clientX - rect.left - rect.width / 2) / rect.width) * 2))
+  const py = Math.max(-1, Math.min(1, ((e.clientY - rect.top - rect.height / 2) / rect.height) * 2))
+  stage.style.setProperty('--drift-x', -6 * px + 'px')
+  stage.style.setProperty('--drift-y', -4 * py + 'px')
 }
 let smile
 export function react() {
   clearTimeout(smile)
+  const name = document.querySelector('.identity h1')?.textContent
+  const response = document.getElementById('stage-reaction')
+  if (response)
+    response.textContent =
+      name === '大肥鱼' ? '我在这里呀' : name === '龙娘' ? '我在，怎么啦？' : '我在听'
   document.body.classList.add('delighted')
-  smile = setTimeout(() => document.body.classList.remove('delighted'), 1250)
+  smile = setTimeout(() => document.body.classList.remove('delighted'), 1650)
 }

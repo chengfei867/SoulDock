@@ -45,6 +45,7 @@ const server = http.createServer(async (req, res) => {
   let text = body.includes('7减4') ? '3' : '你好，我是这个窗口里的测试伙伴。'
   if (body.includes('观星暗号')) text = prompt.includes('N47') ? 'N47' : 'missing'
   if (body.includes('image/jpeg')) text = '红色圆形'
+  if (body.includes('image/jpeg') && body.includes('右侧镜头')) text = '左侧红色圆形，右侧蓝色方块。'
   if (process.env.SOULDOCK_TEST_GUIDE) {
     const guide = process.env.SOULDOCK_TEST_GUIDE
     const isHelper = payload.model === guide
@@ -59,6 +60,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (!isHelper) text = '一个红色的大圆形'
   }
+  if (process.env.TEST_LONG_REPLY && !body.includes('右侧镜头'))
+    text = '你好，我是今天陪你聊天的伙伴。你那边今天的天气怎么样？'
   const messages = req.url === '/v1/messages'
   const chunk = messages
     ? { type: 'content_block_delta', delta: { type: 'text_delta', text } }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { character, chooseModel, examples, contextFor, systemMessage } from '../web/cast.js'
-import { portrait } from '../web/portrait.js'
+import { byFamily } from '../web/families.js'
 
 test('presentation is stable and does not replace exact gateway IDs', () => {
   const input = ['Kimi Pro 1', 'my-company/Opus 4.1', 'glm-test', 'new service', 'GPT']
@@ -15,23 +15,23 @@ test('presentation is stable and does not replace exact gateway IDs', () => {
   assert.equal(character('Llama', 'moon').id, 'llama')
   assert.equal(character('Llama', 'deepseek').id, 'deepseek')
 })
-test('integrated puppets are self-contained and distinct, including sibling versions', () => {
-  const items = [
-    ...examples,
-    'Opus 4',
-    'Opus 5',
-    'GLM A',
-    'GLM B',
-    'not-a-known-model',
-    'another-new-model',
+test('one entry per family while preserving IDs, search and the selected version', () => {
+  const ids = [
+    'GPT example',
+    'gpt-2',
+    'opus-sample',
+    'Kimi K Pro',
+    'DeepSeek Lite',
+    'DeepSeek Lab',
+    'GLM-A',
+    'GLM-B',
   ]
-  const drawings = items.map(x => portrait(character(x)).replace(/sd\d+/g, 'sd'))
-  assert.equal(new Set(drawings).size, items.length)
-  for (const d of drawings) {
-    assert.match(d, /class="eyelid"/)
-    assert.match(d, /class="mouth-open"/)
-    assert.doesNotMatch(d, /undefined|NaN|<script|<image/)
-  }
+  const groups = byFamily(ids, 'gpt-2')
+  assert.equal(groups.length, 5)
+  assert.equal(groups[0].selected.model, 'gpt-2')
+  assert.equal(groups[1].items.length, 2)
+  assert.equal(byFamily(ids, 'gpt-2', {}, 'K Pro')[0].selected.model, 'Kimi K Pro')
+  assert.deepEqual(groups.flatMap(x => x.items.map(y => y.model)).sort(), [...ids].sort())
 })
 test('history excludes drafts, system-role injection, attachments, failures and orphan replies', () => {
   const lines = [

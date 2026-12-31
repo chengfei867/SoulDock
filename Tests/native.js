@@ -27,9 +27,13 @@ return await (async () => {
   }
   const select = async idx => {
     act('models')
-    const tile = $('#model-list [data-model-index="' + idx + '"]')
-    const name = tile.title
-    tile.click()
+    const option = $('#model-list option[value="' + idx + '"]')
+    const name = option.textContent
+    if (option.selected) option.closest('.model-family').querySelector('.tile').click()
+    else {
+      option.selected = true
+      option.parentElement.dispatchEvent(new Event('change', { bubbles: true }))
+    }
     await eventually(
       () =>
         !$('#modal').open &&
@@ -55,7 +59,7 @@ return await (async () => {
   }
   try {
     if (phase === 'preview') {
-      assert($('.puppet') && $('#connection'), 'missing first run')
+      assert($('#actor .art-empty') && $('#connection'), 'missing first run')
       act('models')
       assert($$('.tile').length >= 10, 'preview roster')
       fill('#search', 'DeepSeek')
@@ -68,8 +72,6 @@ return await (async () => {
     } else if (phase === 'reloadPack') {
       await window.receive({ type: 'refreshPack' })
     } else if (phase === 'personal') {
-      act('collection')
-      act('community')
       await eventually(() => $('#actor canvas.still-portrait'), 'no personal art', 50)
       await select(0)
       await eventually(
@@ -88,15 +90,6 @@ return await (async () => {
       act('models')
       await eventually(() => $$('.tile .photo-thumb img').length === 12, '12 personal portraits')
       await wait(600)
-    } else if (phase === 'builtIn') {
-      act('close')
-      act('collection')
-      act('vectors')
-      await eventually(() => $('#actor .puppet') && !$('#modal').open, 'back to vectors')
-    } else if (phase === 'communityAgain') {
-      act('collection')
-      act('community')
-      await eventually(() => $('#actor canvas.still-portrait') && !$('#modal').open, 'back to personal')
     } else if (phase === 'connect') {
       fill('[name=base]', input.base)
       fill('[name=key]', input.key)
@@ -106,20 +99,31 @@ return await (async () => {
       assert($('#input'), 'connection refused')
       assert(!$('input[type=password]'), 'credential form remained on screen')
       act('models')
-      const count = $$('.tile').length
+      const count = $$('.variant option').length
       const model = $$('.tile').find(t => /gpt.*astra/i.test(t.title)) || $$('.tile')[0]
       window.__primary = Number(model.dataset.modelIndex)
       window.__count = count
       model.click()
       await eventually(() => !$('#modal').open, 'initial selection')
       return { summary: String(count) + ' models' }
+    } else if (phase === 'groups') {
+      act('models')
+      const tiles = $$('.model-family')
+      const count = $$('.variant option').length
+      assert(new Set(tiles.map(el => el.dataset.family)).size === tiles.length, 'duplicate family')
+      assert(count === window.__count, 'version lost')
+
+      await wait(430)
+      return { summary: tiles.length + ' families, ' + count + ' selectable versions' }
+    } else if (phase === 'returnChat') {
+      act('close')
     } else if (phase === 'portraits') {
       const seen = new Map()
       for (let i = 0; i < window.__count; i++) {
         const id = await select(i)
-        await eventually(() => $('#actor canvas.still-portrait, #actor svg.puppet'), 'avatar ' + i)
-        const actor = $('#actor').innerHTML.replaceAll(/sd\d+/g, 'sd')
-        assert(actor.length > 10000 || !!$('#actor canvas.still-portrait'), 'empty drawing ' + i)
+        await eventually(() => $('#actor canvas.still-portrait, #actor .art-empty'), 'avatar ' + i)
+        const actor = $('#actor').innerHTML + ' ' + $('#actor-note').textContent
+        assert(!!$('#actor .art-empty') || !!$('#actor canvas.still-portrait'), 'empty drawing ' + i)
         if (input.withArt && /gpt|deepseek|claude|opus|kimi|glm|grok|minimax|ernie/i.test(id)) {
           const image = $('#actor canvas.still-portrait')
           assert(image && image.height >= 600, 'missing personal drawing #' + i)
@@ -143,6 +147,13 @@ return await (async () => {
       }
       await select(window.__primary)
       return { summary: seen.size + ' distinct after window selection' }
+    } else if (phase === 'devices') {
+      act('settings')
+      click('[data-section=audio]')
+      await eventually(() => $$('.device-flags button').length >= 3, 'permission summary')
+      act('testInput')
+      await eventually(() => $('.meter-test small').innerText.includes('有输入'), 'mic level control')
+      await wait(250)
     } else if (phase === 'chat') {
       await send('请告诉我你的名字，再用一句话问我一个关于星空的问题。')
       assert($('.theirs .prose').innerText.length > 4, 'empty chat')
@@ -186,8 +197,8 @@ return await (async () => {
         failures = []
       for (let i = 0; i < window.__count; i++) {
         await select(i)
-        await eventually(() => $('#actor canvas.still-portrait, #actor svg.puppet'), 'avatar ' + i)
-        const actor = $('#actor').innerHTML.replaceAll(/sd\d+/g, 'sd')
+        await eventually(() => $('#actor canvas.still-portrait, #actor .art-empty'), 'avatar ' + i)
+        const actor = $('#actor').innerHTML + ' ' + $('#actor-note').textContent
         assert(!seen.has(actor), 'duplicate illustration #' + i)
         seen.add(actor)
         try {
@@ -198,13 +209,15 @@ return await (async () => {
       }
       await select(window.__primary)
       assert(!failures.length, failures.join(' / '))
-      return { summary: seen.size + ' unique portraits, ' + seen.size + ' correct answers' }
+      return { summary: seen.size + ' model selections, ' + seen.size + ' correct answers' }
     } else if (phase === 'vision' || phase === 'assisted') {
       if (phase === 'assisted') {
         act('models')
-        const tile = $$('.tile').find(t => t.title === input.target)
-        assert(tile, 'missing target')
-        tile.click()
+        const option = $$('.variant option').find(t => t.textContent === input.target)
+        assert(option, 'missing target')
+        const idx = Number(option.value)
+        act('close')
+        await select(idx)
         await eventually(
           () => !$('#modal').open && $('#current strong').textContent === input.target,
           'target',
@@ -229,20 +242,57 @@ return await (async () => {
       if (phase === 'assisted') return { summary: input.target + ' via ' + input.guide }
     } else if (phase === 'call') {
       const count = $$('.theirs').length
-      act('call')
-      if (input.visual) {
-        click('[data-source=window]')
-        await eventually(() => $('#frame-preview img') !== null, 'visual preview')
+      act(input.visual ? 'shareCall' : 'call')
+      await eventually(() => $('#room .dial-action'), 'call page')
+      if (input.visual)
+        await eventually(() => $('#room [data-feed=window] img')?.naturalWidth, 'preview')
+      if (input.dual) {
+        act('liveCamera')
+        await eventually(() => $('#room [data-feed=camera] img')?.naturalWidth, 'camera preview')
       }
       act('startCall')
-      await eventually(() => $$('.mine').length > count, 'voice transcript timeout', 45)
+      await eventually(() => $$('.mine').length > count, 'voice transcript timeout', 55)
       assert($$('.mine').at(-1).textContent.includes('天气'), 'incorrect transcription')
       if (input.visual) assert($('.mine .sent-img'), 'missing frame')
       await eventually(() => $$('.theirs').length > count && !$('.ponder'), 'voice model timeout', 110)
       assert(!$('.theirs:last-child .failed'), 'failed call response')
-      await eventually(() => $('.recording') && $('.hangup'), 'speech did not finish or re-arm', 60)
-      act('call')
-      await eventually(() => !$('.hangup') && !$('.recording'), 'hangup')
+      await eventually(() => $('.recording') && $('.hangup'), 'speech did not finish or re-arm', 90)
+      assert($('#room .caption[data-role=assistant]'), 'missing call captions')
+      if (input.visual) assert($('.delivered'), 'delivery marker missing')
+      await wait(350)
+    } else if (phase === 'hangup') {
+      click('.dial-action.hangup')
+      await eventually(() => !$('#room') && !$('.recording'), 'hangup')
+    } else if (phase === 'twoFrames') {
+      act('videoCall')
+      await eventually(() => $('#room [data-feed=camera] img')?.naturalWidth, 'camera page')
+      act('liveScreen')
+      await eventually(() => $('#room [data-feed=window] img')?.naturalWidth, 'screen preview')
+      act('liveSpeaker')
+      fill('#typed-turn', '请分别告诉我左侧屏幕和右侧镜头画面中图形的颜色和形状。简短回答。')
+      act('sendTurn')
+      await eventually(
+        () => $('#room .caption[data-role=assistant]') && $('.delivered'),
+        'dual image caption',
+        110,
+      )
+      const answer = $('#room .caption[data-role=assistant]').innerText
+      assert(
+        /[红紅]/.test(answer) && /[圆圓]/.test(answer) && /[蓝藍]/.test(answer) && /[方正]/.test(answer),
+        'expected red circle and blue square',
+      )
+      await wait(520)
+      return { summary: 'red circle, blue square, two sources received' }
+    } else if (phase === 'finishPreview') {
+      act('liveScreen')
+      await eventually(
+        () => !$('#sources.paired') && $('*[data-feed=camera] img')?.naturalWidth,
+        'screen stop kept camera',
+      )
+      act('liveCamera')
+      await eventually(() => $('#look').hidden, 'both stopped')
+      act('leave')
+      await eventually(() => !$('#room'), 'close video')
     } else if (phase === 'disconnect') {
       act('settings')
       act('disconnect')

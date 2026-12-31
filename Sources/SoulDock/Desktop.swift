@@ -62,7 +62,16 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         window.contentView = page
         if !testing { menus() }
         page.loadFileURL(home, allowingReadAccessTo: home.deletingLastPathComponent())
-        if testing { window.orderBack(nil) } else { show() }
+        if testing {
+            // Tests are driven by WKWebView and must not intercept a user's clicks.
+            window.ignoresMouseEvents = true
+            window.canHide = false
+            window.alphaValue = 0.01
+            window.collectionBehavior = [.stationary, .ignoresCycle]
+            window.orderBack(nil)
+        } else {
+            show()
+        }
         #if SOULDOCK_TEST
         Task { await self.runChecks() }
         #endif
@@ -131,7 +140,14 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         new.contentView = web
         petPage = web
         web.loadFileURL(home, allowingReadAccessTo: home.deletingLastPathComponent())
-        if testing { new.orderBack(nil) } else { new.orderFrontRegardless() }
+        if testing {
+            new.ignoresMouseEvents = true
+            new.alphaValue = 0.01
+            new.canHide = false
+            new.orderBack(nil)
+        } else {
+            new.orderFrontRegardless()
+        }
         return true
     }
 
@@ -152,6 +168,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         NSApp.activate(ignoringOtherApps: true)
     }
     func stopAudio() {
+        #if SOULDOCK_TEST
+        trace("Capture suspended by window lifecycle")
+        #endif
         bridge.visual.end()
         bridge.voice.cancel()
         bridge.voice.silence()

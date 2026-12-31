@@ -1,5 +1,4 @@
 import { character } from './cast.js'
-import { portrait } from './portrait.js'
 import { modal, dialogTitle, escape as e, icon } from './ui.js'
 
 const stills = new Map()
@@ -31,7 +30,8 @@ const crops = {
   mistral: [52, 14, 53],
 }
 export function thumbnail(c) {
-  if (!community(c)) return portrait(c, true)
+  if (!community(c))
+    return `<span class="model-text">${e(c.id === 'local' ? 'AI' : c.id.toUpperCase())}</span>`
   const [x, y, width] = crops[c.id] || [50, 15, 60]
   return `<span class="photo-thumb" style="--cx:${x}%;--cy:${y}%;--span:${(10000 / width).toFixed(2)}%"><img src="${stills.get(c.id)}" alt="" draggable="false"></span>`
 }
@@ -138,17 +138,14 @@ export function collection(state) {
   const personal = !!stills.size
   const rows = ['GPT', 'DeepSeek', 'Claude', 'GLM', 'Kimi', 'Grok', 'MiniMax', 'ERNIE']
   modal(
-    `${dialogTitle('立绘与来源', '形象随模型家族切换，同系列用版本星纹区分。')}
+    `${dialogTitle('立绘与来源', '聊天、通话和桌宠使用相同的社区形象。')}
     <div class="form-body collection">
       <div class="source-preview">${rows.map((name, i) => `<div>${thumbnail(character(name))}<b>${e(character(name).name)}</b></div>`).join('')}</div>
-      <section><h3>${icon('Sparkles', 17)} 原创动态版 ${!personal ? '<em>使用中</em>' : ''}</h3>
-        <p>内置矢量角色，支持眨眼、跟随和说话口型。</p>
-        ${personal ? '<button class="soft" data-action="vectors">切换为动态立绘</button>' : ''}</section>
-      <section><h3>${icon('Images', 17)} 社区静态版 ${personal ? '<em>使用中</em>' : ''}</h3>
+      <section><h3>${icon('Images', 17)} 社区原画 ${personal ? '<em>使用中</em>' : ''}</h3>
         <p>ZipZipPipe《AI 娘化》系列。DeepSeek 原角色「溟月」由上善无形设计，女仆造型由 ZipZipPipe 二创，按 CC BY-NC-SA 4.0 使用。部分设定补全来自 lmy414，图集整理自 Wulx2050。</p>
-        <p>12 张配图仅供个人非商业使用。保留原文件，显示时裁切、去白底并附加版本星纹。其他模型仍用内置立绘。自定义导入优先。</p>
+        <p>12 张配图仅供个人非商业使用。保留原文件，显示时裁切、去白底并附加版本星纹。未收录的系列显示模型名。你可在「形象与个性」导入自己的图片或动态模型。</p>
         <div class="button-row"><button class="link" data-action="credits">查看署名与许可</button>
-        ${personal ? '' : `<button class="primary" data-action="community">${state.installed ? '切换为社区立绘' : '下载个人立绘 · 3.3 MB'}</button>`}</div>
+        ${personal && stills.size === 12 ? '<span class="pack-count">12 张原画已就绪</span>' : '<button class="primary" data-action="community">下载个人立绘 · 3.3 MB</button>'}</div>
         ${!state.installed ? '<small>仅点击下载时访问 GitHub，不会向其发送模型信息或密钥。</small>' : ''}</section>
       <div class="error" role="alert"></div>
     </div>`,

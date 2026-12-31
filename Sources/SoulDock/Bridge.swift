@@ -1,5 +1,7 @@
+import AVFoundation
 import AppKit
 import SoulCore
+import Speech
 import WebKit
 
 @MainActor
@@ -14,11 +16,19 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     var active: (id: String, task: Task<String, Error>)?
     private var changingConnection = false
     private var initialized = false
+    private var speechToken = 0
 
     init(library: Library) {
         self.library = library
         super.init()
-        voice.emit = { [weak self] value in self?.host?.publish(value) }
+        voice.emit = { [weak self] value in
+            var packet = value
+            if let type = value["type"] as? String, ["rendering", "outputLevel", "speakEnd"].contains(type) {
+                packet["speechToken"] = self?.speechToken
+            }
+            self?.host?.publish(packet)
+            if value["type"] as? String == "outputLevel" { self?.host?.publish(packet, pet: true) }
+        }
         voice.speaking = { [weak self] value in
             self?.host?.publish(["type": "petSpeaking", "value": value], pet: true)
         }
@@ -63,6 +73,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             }
             var boot = library.config.json
             boot["voices"] = pet ? [] : Voice.voices
+            boot["localSpeakers"] = pet ? [] : LocalSpeech.voices
             boot["localVoice"] = (try? Voice.checkMLX()) != nil
             boot["pet"] = pet
             boot["detached"] = host.petPage != nil
@@ -80,10 +91,6 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             installingPortraits = true
             defer { installingPortraits = false }
             switch str("option") {
-            case "disable": try community.enable(false)
-            case "enable":
-                guard community.installed else { throw Community.missing }
-                try community.enable(true)
             case "download": try await community.install()
             default: throw DockError("请选择立绘来源。")
             }
@@ -230,14 +237,50 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             try library.write(data, model: model, kind: .artwork)
             return true
         case "startVisual": return try await visual.start(str("kind"))
-        case "visualFrame": return try await visual.frame()
-        case "endVisual": visual.end()
+        case "visualFrame":
+            return try await visual.frame(
+                kind: str("kind"), preview: flag("preview"), after: input["after"] as? Int ?? -1)
+        case "testInput": try await voice.testInput()
+        case "permissions":
+            func state(_ value: AVAuthorizationStatus) -> String {
+                switch value {
+                case .authorized: return "allowed"
+                case .notDetermined: return "new"
+                case .denied: return "denied"
+                default: return "restricted"
+                }
+            }
+            return [
+                "camera": state(AVCaptureDevice.authorizationStatus(for: .video)),
+                "mic": state(AVCaptureDevice.authorizationStatus(for: .audio)),
+                "speech": SFSpeechRecognizer.authorizationStatus() == .denied ? "denied" : "available",
+                "screen": CGPreflightScreenCaptureAccess() ? "allowed" : "picker",
+            ]
+        case "privacy":
+            let names = [
+                "mic": "Microphone", "camera": "Camera", "speech": "SpeechRecognition", "screen": "ScreenCapture",
+            ]
+            guard let section = names[str("kind")],
+                let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_" + section)
+            else { return false }
+            return NSWorkspace.shared.open(url)
+        case "voiceCredits":
+            if let url = Bundle.main.url(forResource: "VOICES", withExtension: "md") {
+                NSWorkspace.shared.open(url)
+            }
+            return true
+        case "endVisual": visual.end(str("kind"))
         case "listen":
-            try await voice.start(kind: str("recognizer"), call: flag("call"))
+            try await voice.start(
+                kind: str("recognizer"), call: flag("call"), gap: input["gap"] as? Double ?? 1.1,
+                captureID: str("captureID"))
         case "finishMic": voice.finish()
         case "cancelMic": voice.cancel()
         case "speak":
-            voice.speak(text: str("text"), name: str("voice"), rate: input["rate"] as? Double ?? 0.48)
+            speechToken = input["token"] as? Int ?? 0
+            try voice.speak(
+                text: str("text"), name: str("voice"), rate: input["rate"] as? Double ?? 0.48,
+                pitch: input["pitch"] as? Double ?? 1, style: str("style"))
         case "silence": voice.silence()
         case "copy":
             NSPasteboard.general.clearContents()

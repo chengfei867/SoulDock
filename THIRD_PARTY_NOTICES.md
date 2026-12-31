@@ -1,10 +1,14 @@
 # Third-party notices
 
-The SoulDock application and its original artwork are distributed under AGPL-3.0-only. The entire license is included in LICENSE. Source is available at [github.com/chengfei867/SoulDock](https://github.com/chengfei867/SoulDock).
+The SoulDock application and its original interface are distributed under AGPL-3.0-only. The entire license is included in LICENSE. Source is available at [github.com/chengfei867/SoulDock](https://github.com/chengfei867/SoulDock).
 
 ## Optional community art
 
 The optional community JPEG pack is provided by its authors under separate, non-commercial terms. It is not part of the licensed program or bundled distribution. See [the art credits](docs/PORTRAITS.md), also included as PORTRAITS.md in the application bundle.
+
+## Optional offline speech
+
+Speech models and reference recordings are installed separately. White Dragon and DeepSeek use AI-designed voice recordings by DeepSeek Whale Pet contributors under CC BY-NC-SA 4.0. They are for personal, non-commercial use. See [voice attribution and modifications](docs/VOICES.md), also included in the app as VOICES.md. The source license does not cover those recordings.
 
 ## Banana Live2D Player
 

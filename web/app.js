@@ -1,5 +1,24 @@
 import './app.css'
-import { callOptions, visualSource, beginCall, turnImage, releaseVisual } from './calls.js'
+import {
+  visualSource,
+  turnImage,
+  releaseVisual,
+  pauseRoom,
+  openRoom,
+  refreshRoom,
+  joined,
+  inRoom,
+  updateLevel,
+  sayInRoom,
+  roomNote,
+  clearNote,
+  toggleFeed,
+  delivered,
+  pendingSource,
+} from './calls.js'
+import { groups } from './families.js'
+import { resolveVoice, voiceForm, onAudioInput, readVoice, deviceFlags, testReading } from './voicing.js'
+import './live.css'
 import {
   $,
   icon,
@@ -35,6 +54,18 @@ const s = {
   conn: { base: '', model: 'GPT', models: [] },
   record: freshRecord(),
   voices: [],
+  localSpeakers: [],
+  recent: Object.create(null),
+  muted: false,
+  outputMuted: false,
+  transcribing: false,
+  captureID: '',
+  rendering: false,
+  sampling: false,
+  voiced: false,
+  session: 0,
+  preCallDraft: '',
+  speechToken: 0,
   meta: Object.create(null),
   art: null,
   draftImage: null,
@@ -51,7 +82,7 @@ const s = {
 const name = () => s.record.name || s.character.name
 const lines = () => s.record.threads[0].lines
 const list = () => (s.conn.base ? s.conn.models : examples)
-const isActive = () => !!(s.request || s.recording || s.calling || s.switching)
+const isActive = () => !!(s.request || s.recording || inRoom() || s.switching)
 let saveQueue = Promise.resolve()
 const drafts = new Map()
 const draftKey = () => JSON.stringify([s.conn.base, s.conn.model])
@@ -77,19 +108,11 @@ function save() {
 
 function renderStage() {
   const c = s.character
-  const current = list().indexOf(s.conn.model)
-  const alt = list()
-    .map((id, index) => ({ id, index }))
-    .filter(({ index }) => index !== current)
-  const seen = new Set([c.id])
-  const faces = alt
-    .filter(({ id }) => {
-      const family = character(id, s.meta[id]?.cast).id
-      if (seen.has(family)) return false
-      seen.add(family)
-      return true
-    })
+  const families = groups(s)
+  const faces = families
+    .filter(g => !g.active)
     .slice(0, 4)
+    .map(g => ({ id: g.selected.model, index: g.selected.index }))
   const scene = $('#stage')
   scene.style.setProperty(
     '--stage-hue',
@@ -110,9 +133,13 @@ function renderStage() {
   scene.classList.toggle('static-art', community(c) && !s.art)
   scene.innerHTML = `<div class="landscape">${sky(c.seed)}</div>
     <div class="stage-nav"><div class="brand">${brand}SoulDock</div><div class="art-controls">${button('collection', 'Palette', '立绘与来源', 'glass')}${button('pet', 'Minimize2', '切换桌宠窗口', 'glass')}</div></div>
+    <div class="stage-rhythm" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="stage-sparks" aria-hidden="true">${Array.from({ length: 12 }, (_, i) => `<i style="--j:${i};left:${i % 2 ? 76 + (i % 4) * 4 : 9 + (i % 5) * 3}%;top:${21 + i * 4.8}%">✦</i>`).join('')}</div>
     <div class="constellation" aria-hidden="true">✧ &nbsp; ${e(c.role)} &nbsp; ✧</div>
     <button id="actor" data-action="greet" aria-label="和${e(name())}互动"></button>
     <div class="haze"></div>
+    <div id="stage-reaction" aria-hidden="true"></div>
+    <div id="speaker-wave" aria-hidden="true">${'<i></i>'.repeat(11)}</div>
     <div class="identity">
       <div class="title"><h1>${e(name())}</h1>${s.conn.base ? button('personalize', 'Pencil', '编辑伙伴形象和性格', 'edit', 15) : ''}</div>
       <p id="actor-note">${e(s.conn.model)}　·　${c.version}</p>
@@ -122,9 +149,9 @@ function renderStage() {
           return `<button title="${e(id)}" aria-label="切换到 ${e(id)}" class="face" style="background:${x.light}" data-model-index="${index}">${thumbnail(x)}</button>`
         })
         .join('')}</div>
-      <button class="browse" data-action="models">${icon('LayoutGrid', 15)}${s.conn.base ? '切换伙伴' : '预览伙伴'}<span>${list().length}</span></button></div>
+      <button class="browse" data-action="models">${icon('LayoutGrid', 15)}${s.conn.base ? '切换伙伴' : '预览伙伴'}<span>${families.length}</span></button></div>
     </div>`
-  mount($('#actor'), c, s.art).catch(() => toast('形象加载失败，已回退到内置立绘。'))
+  mount($('#actor'), c, s.art).catch(() => toast('形象未能载入，请检查文件或选择社区原画。'))
 }
 
 function renderHeader() {
@@ -135,7 +162,11 @@ function renderHeader() {
   }
   $('#top').innerHTML = `<button id="current" class="model" data-action="models" title="切换模型 ⌘K">
     <i class="dot online"></i><strong>${e(s.conn.model)}</strong>${icon('ChevronDown', 15)}</button>
-    <div class="spacer"></div>${button('notes', 'BookHeart', '长期记忆')}${button('history', 'History', '对话记录')}
+    <div class="spacer"></div><div class="entry-tools">
+      <button data-action="call" title="语音通话" aria-label="语音通话">${icon('Phone', 16)}<span>语音</span></button>
+      <button data-action="videoCall" title="视频通话" aria-label="视频通话">${icon('Video', 17)}<span>视频</span></button>
+      <button data-action="shareCall" title="共享屏幕" aria-label="共享屏幕">${icon('MonitorUp', 17)}<span>共享</span></button>
+    </div><i class="divider"></i>${button('notes', 'BookHeart', '长期记忆')}${button('history', 'History', '对话记录')}
     ${button('new', 'MessageSquarePlus', '新建对话 ⌘N')}<i class="divider"></i>${button('settings', 'Settings', '偏好设置 ⌘,')}`
 }
 
@@ -250,6 +281,9 @@ function renderMessages() {
 
 function controls() {
   document.body.classList.toggle('speaking', s.speaking)
+  document.body.classList.toggle('listening', s.recording && !s.transcribing)
+  document.body.classList.toggle('rendering', s.rendering)
+  refreshRoom(s)
   document.body.classList.toggle('ponder', !!s.request)
   if (!$('#input')) return
   const input = $('#input'),
@@ -262,7 +296,7 @@ function controls() {
   const mic = $('[data-action=listen]')
   mic.classList.toggle('recording', s.recording)
   mic.innerHTML = icon(s.recording ? 'MicOff' : 'Mic')
-  const phone = $('[data-action=call]')
+  const phone = $('.call-button')
   phone.classList.toggle('hangup', s.calling)
   phone.title = s.calling ? '结束语音通话' : '开始语音通话'
   phone.setAttribute('aria-label', phone.title)
@@ -271,15 +305,19 @@ function controls() {
   sound.classList.toggle('on', s.record.auto)
   sound.innerHTML = icon(s.record.auto ? 'Volume2' : 'VolumeX')
   const visual = visualSource()
-  const label = s.recording
-    ? '正在听，点麦克风结束'
-    : s.speaking
-      ? '正在朗读'
-      : s.request
-        ? '正在思考'
-        : s.calling
-          ? '通话中'
-          : ''
+  const label = s.transcribing
+    ? '正在转写'
+    : s.rendering
+      ? '正在合成语音'
+      : s.recording
+        ? '正在听，点麦克风结束'
+        : s.speaking
+          ? '正在朗读'
+          : s.request
+            ? '正在思考'
+            : s.calling
+              ? '通话中'
+              : ''
   $('#call-status').innerHTML = label
     ? `<div class="indicator">${icon('AudioLines', 16)}${visual ? (visual === 'window' ? '共享窗口 · ' : '相机开启 · ') : ''}${label}
       ${s.speaking ? '<button data-action="quiet">停止朗读</button>' : ''}${s.recording && !s.calling ? '<button data-action="cancelMic">取消</button>' : ''}
@@ -291,8 +329,11 @@ async function run(fn) {
   try {
     return await fn()
   } catch (error) {
-    toast(safeError(error))
-    if (s.calling) await endCall()
+    if (inRoom()) {
+      roomNote(safeError(error))
+      if (s.calling && !s.recording && !s.request && !s.speaking) s.muted = true
+      controls()
+    } else toast(safeError(error))
   }
 }
 function attachment(value) {
@@ -325,6 +366,7 @@ async function change(model, select = true, keepDraft = true) {
     const record = s.conn.base ? await native('load', { model }) : {}
     if (select && s.conn.base) await native('select', { model })
     s.conn.model = model
+    s.recent[character(model).id] = model
     s.record = {
       ...freshRecord(),
       recognizer: s.localVoice ? 'mlx' : 'system',
@@ -358,10 +400,11 @@ function append(piece) {
   const sticky = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 110
   const block = $('.msg:last-child .prose')
   if (block) block.textContent = msg.text
+  if (inRoom()) sayInRoom('assistant', msg.text, true)
   if (sticky) timeline.scrollTop = timeline.scrollHeight
 }
 
-async function send() {
+async function send(override) {
   if (s.switching || s.request || s.recording) return
   if (s.conn.needsKey) {
     settings(s)
@@ -369,11 +412,40 @@ async function send() {
   }
   const input = $('#input')
   if (!input) return
-  const picture = s.calling && visualSource() ? await turnImage() : s.draftImage
-  const text = input.value.trim() || (picture ? '帮我看看这张图片。' : '')
-  if (!text) return
+  const live = inRoom()
+  const callTicket = s.session
+  if (s.sampling) return
+  if (live && pendingSource()) {
+    if (typeof override === 'string') {
+      $('#typed-turn').value = override
+      s.muted = true
+      roomNote('画面正在切换，文字已留在输入框。确认预览后再发送。')
+      controls()
+    }
+    return
+  }
   if (s.speaking) await quiet()
-  if (s.switching || s.request || (s.calling && s.recording)) return
+  const sources = live ? visualSource() : ''
+  let picture = s.draftImage
+  if (live) {
+    s.sampling = !!sources
+    controls()
+    try {
+      picture = sources ? await turnImage() : null
+    } finally {
+      s.sampling = false
+      controls()
+    }
+  }
+  if (live && (!inRoom() || s.session !== callTicket)) return
+  const text =
+    (typeof override === 'string' ? override : input.value).trim() ||
+    (picture ? '帮我看看这张图片。' : '')
+  if (!text || s.switching || s.request || s.recording) return
+  if (live) {
+    sayInRoom('user', text)
+    clearNote()
+  }
   const id = crypto.randomUUID()
   const past = contextFor(lines())
   const msg = { role: 'assistant', text: '', ts: Date.now(), pending: true }
@@ -394,18 +466,34 @@ async function send() {
       vision: picture ? s.record.vision || '' : '',
       prompt: text,
       image: picture || '',
-      instructions: systemMessage(s.conn.model, s.record, s.character),
+      instructions:
+        systemMessage(s.conn.model, s.record, s.character) +
+        (live
+          ? '\n现在是分轮通话。回答自然、简短，默认只说一到三句话。只根据实际收到的图片或辅助描述回答画面问题。' +
+            (sources === 'window+camera'
+              ? '附图左侧 A 是共享屏幕，右侧 B 是摄像头。'
+              : sources === 'window'
+                ? '当前附图是共享屏幕。'
+                : sources === 'camera'
+                  ? '当前附图来自摄像头。'
+                  : '本轮没有画面。')
+          : ''),
       history: past,
     })
     if (s.request !== id) return
     msg.text = answer
+    if (live) {
+      sayInRoom('assistant', answer)
+      if (picture && sources === visualSource()) delivered()
+    }
   } catch (error) {
     if (s.request !== id) return
     msg.failed = true
     msg.text = safeError(error)
-    if (s.calling) {
-      s.calling = false
-      await releaseVisual()
+    if (live) {
+      s.muted = true
+      roomNote(msg.text + (picture ? ' 可在通话设置选择看图助手。' : ''))
+      sayInRoom('error', msg.text)
     }
   } finally {
     if (s.request === id) {
@@ -421,7 +509,9 @@ async function send() {
   if (answer && lines().at(-1) === msg) {
     if (/[好喜乐笑太棒😊！!]/u.test(answer)) react()
     if (s.detached) await native('petLine', { text: Array.from(answer).slice(0, 90).join('') })
-    if (s.calling || s.record.auto) await speak(answer)
+    if (live && callTicket !== s.session) return
+    if ((live && s.calling && !s.outputMuted) || (!live && s.record.auto)) await speak(answer)
+    else if (live) await resumeMic()
   }
 }
 
@@ -437,70 +527,168 @@ async function stop() {
       current.failed = true
     }
   }
-  if (s.calling) await endCall()
   renderMessages()
   controls()
   await native('stop', { id })
   await save()
 }
-async function speak(value, options = s.record) {
+async function speak(value, options = s.record, sample = false) {
   const root = document.createElement('div')
   root.innerHTML = format(value)
   root.querySelectorAll('pre').forEach(block => block.remove())
   const text = root.textContent.trim().slice(0, 3500)
   if (!text) {
-    if (s.calling) await listen()
+    await resumeMic()
     return
   }
+  const selected = resolveVoice(s, options)
+  s.speechToken++
   s.speaking = true
+  s.sample = sample
+  s.rendering = selected.voice.startsWith('local/')
+  updateLevel(0, true)
   controls()
   try {
-    await native('speak', { text, voice: options.voice || '', rate: Number(options.rate || 0.48) })
+    await native('speak', { text, ...selected, token: s.speechToken })
   } catch (error) {
     s.speaking = false
+    s.rendering = false
     controls()
     throw error
   }
 }
 async function quiet() {
+  s.speechToken++
   s.speaking = false
+  s.rendering = false
+  updateLevel(0, true)
   controls()
   await native('silence')
 }
 
 let draftPrefix = ''
+let rearm
+async function resumeMic(delay = 230) {
+  clearTimeout(rearm)
+  const token = s.session
+  if (!s.calling || s.muted) return
+  rearm = setTimeout(() => {
+    if (
+      token === s.session &&
+      s.calling &&
+      inRoom() &&
+      !s.muted &&
+      !s.recording &&
+      !s.speaking &&
+      !s.request &&
+      !s.sampling &&
+      !$('#modal').open
+    )
+      run(listen)
+  }, delay)
+}
+
 async function listen() {
-  if (s.request || s.switching || (s.calling && s.speaking)) return
+  if (s.request || s.switching || s.transcribing || s.sampling || (s.calling && s.speaking)) return
   if (s.recording) {
     await native('finishMic')
     return
   }
   if (s.speaking) await quiet()
-  draftPrefix = $('#input').value
+  const captureID = crypto.randomUUID()
+  s.captureID = captureID
+  draftPrefix = inRoom() ? '' : $('#input').value
   s.recording = true
+  s.voiced = false
+  s.transcribing = false
   controls()
   try {
-    await native('listen', { recognizer: s.record.recognizer || 'system', call: s.calling })
+    await native('listen', {
+      recognizer: s.record.recognizer || 'system',
+      call: s.calling,
+      gap: s.record.gap || 1.1,
+      captureID,
+    })
   } catch (err) {
+    if (captureID !== s.captureID) return
     s.recording = false
+    if (inRoom()) {
+      s.muted = true
+      roomNote(
+        safeError(err) + ' 仍可打字或点「看现在」。',
+        /听写/.test(safeError(err)) ? 'speech' : 'mic',
+      )
+    } else toast(safeError(err))
     controls()
-    throw err
   }
 }
 async function cancelMic() {
+  clearTimeout(rearm)
+  s.captureID = ''
+  s.transcribing = false
   if (!s.recording) return
   s.recording = false
-  $('#input').value = draftPrefix
+  if (!inRoom()) $('#input').value = draftPrefix
   controls()
   await native('cancelMic')
 }
-async function endCall() {
-  s.calling = false
-  await releaseVisual()
-  if (s.recording) await cancelMic()
+async function openCall(kind = '') {
+  if (inRoom()) return
+  if (s.conn.needsKey) {
+    settings(s)
+    return toast('请先填写密钥。')
+  }
+  if (s.request || s.switching) return toast('请先停止正在生成的回复。')
   if (s.speaking) await quiet()
-  if (s.request) await stop()
-  controls()
+  if (s.recording) await cancelMic()
+  s.preCallDraft = $('#input').value
+  s.preCallImage = s.draftImage
+  s.session++
+  s.muted = false
+  s.outputMuted = false
+
+  s.calling = false
+  openRoom(s)
+  renderStage()
+  if (kind) await toggleFeed(kind, s)
+}
+async function endCall() {
+  if (!inRoom()) return
+  s.session++
+  s.calling = false
+  s.muted = true
+  s.sampling = false
+  clearTimeout(rearm)
+  if ($('#modal').open) closeModal()
+  await Promise.all([cancelMic(), quiet(), stop(), releaseVisual()])
+  renderStage()
+  renderMessages()
+  $('#input').value = s.preCallDraft || ''
+  attachment(s.preCallImage || null)
+  s.preCallImage = null
+  $('#input').oninput()
+  $('#input').focus()
+}
+async function manualTurn(look = false) {
+  if (!inRoom() || s.request || s.sampling || pendingSource()) return
+  const typed = $('#typed-turn')
+  const question = typed.value.trim() || (look ? '请告诉我你在本轮画面里看到了什么。' : '')
+  if (!question) return
+  if (!s.calling) {
+    s.calling = true
+    s.muted = true
+    joined(s)
+  }
+  await cancelMic()
+  if (s.speaking) await quiet()
+  if (!inRoom()) return
+  typed.value = ''
+  try {
+    await send(question)
+  } catch (err) {
+    if (inRoom() && !typed.value) typed.value = question
+    throw err
+  }
 }
 
 async function submitConnection(form) {
@@ -526,7 +714,10 @@ async function submitConnection(form) {
     stashDraft()
     const profile = await native('connect', args)
     form.elements.key.value = ''
-    if (profile.base !== s.conn.base) s.meta = Object.create(null)
+    if (profile.base !== s.conn.base) {
+      s.meta = Object.create(null)
+      s.recent = Object.create(null)
+    }
     s.conn = profile
     await change(chooseModel(profile.models, profile.model), true, false)
     toast(args.manual ? '已应用手动模型，请发送消息验证。' : `已获取 ${profile.models.length} 个模型`)
@@ -591,8 +782,7 @@ const actions = {
   greet: () => (community(s.character) && !s.art ? actions.collection() : react()),
   collection: () => collection(s),
   credits: () => native('credits'),
-  vectors: () => switchArt('disable'),
-  community: () => switchArt(s.installed ? 'enable' : 'download'),
+  community: () => switchArt('download'),
   reveal(el) {
     const input = el.closest('label').querySelector('input')
     input.type = input.type === 'password' ? 'text' : 'password'
@@ -611,6 +801,7 @@ const actions = {
     s.conn = { base: '', models: [], model: 'GPT' }
     s.detached = false
     s.meta = Object.create(null)
+    s.recent = Object.create(null)
     await change('GPT', false)
   },
   async new() {
@@ -623,10 +814,33 @@ const actions = {
     closeModal()
     renderChat()
   },
-  async sample(el) {
-    const f = new FormData(el.closest('form'))
+  async testInput(el) {
     if (s.speaking) await quiet()
-    else await speak(`你好，我是${name()}。今天想和我聊点什么？`, Object.fromEntries(f))
+    if (s.testing) {
+      await native('cancelMic')
+      s.testing = false
+      el.textContent = '测试麦克风'
+      testReading({ level: 0, done: true, error: '已停止设备测试。' })
+      return
+    }
+    s.testing = true
+    el.textContent = '停止测试'
+    const panel = $('#audio .meter-test')
+    panel.hidden = false
+    panel.querySelector('small').textContent = '请说句话。测试约 4 秒，不保存、不上传。'
+    try {
+      await native('testInput')
+    } catch (error) {
+      s.testing = false
+      el.textContent = '测试麦克风'
+      testReading({ level: 0, done: true, error: safeError(error) })
+    }
+  },
+  async sample(el) {
+    if (s.testing) await actions.testInput($('[data-action=testInput]'))
+    const settings = readVoice(el.closest('form'))
+    if (s.speaking) await quiet()
+    else await speak(`你好，我是${name()}。今天想和我聊点什么？`, settings, true)
   },
   async art() {
     const artwork = await native('chooseArt')
@@ -644,19 +858,83 @@ const actions = {
     if (s.detached) await native('sync')
     settings(s, 'character')
   },
-  async call() {
-    if (s.calling) return endCall()
-    if (s.conn.needsKey) {
-      settings(s)
-      return toast('请先填写密钥。')
-    }
-    if (isActive() || s.draftImage || $('#input')?.value.trim()) return toast('请先完成当前草稿或任务。')
-    callOptions(s)
-  },
+  call: () => openCall(),
+  videoCall: () => openCall('camera'),
+  shareCall: () => openCall('window'),
+  liveCamera: () => toggleFeed('camera', s),
+  liveScreen: () => toggleFeed('window', s),
+  shutScreen: () => toggleFeed('window', s),
+  shutCamera: () => toggleFeed('camera', s),
+  sendTurn: () => manualTurn(),
+  look: () => manualTurn(true),
+  dismissNote: () => clearNote(),
+  privacy: el => native('privacy', { kind: el.dataset.kind }),
+  voiceCredits: () => native('voiceCredits'),
+  leave: endCall,
   async startCall() {
+    if (!inRoom() || s.calling || pendingSource()) return
     s.calling = true
-    beginCall()
-    await listen()
+    joined(s)
+    if (!s.muted) await listen()
+    controls()
+  },
+  async liveMic() {
+    s.muted = !s.muted
+    if (s.muted) await cancelMic()
+    else {
+      clearNote()
+      if (s.calling && !s.recording && !s.request && !s.speaking) await listen()
+    }
+    controls()
+  },
+  async liveSpeaker() {
+    s.outputMuted = !s.outputMuted
+    if (s.outputMuted && s.speaking) {
+      await quiet()
+      await resumeMic()
+    }
+    controls()
+  },
+  async interrupt() {
+    if (s.transcribing) {
+      await cancelMic()
+      await resumeMic()
+    } else if (s.recording) await native('finishMic')
+    else if (s.speaking) {
+      await quiet()
+      await resumeMic()
+    } else if (s.request) {
+      await stop()
+      sayInRoom('error', '已停止生成。')
+      await resumeMic()
+    }
+  },
+  async liveAudio() {
+    if (s.recording) await cancelMic()
+    if (s.speaking) await quiet()
+    modal(
+      `${dialogTitle('通话设置', s.conn.model)}<div class="form-body">${voiceForm(s, true)}</div>`,
+      'preferences',
+    )
+    deviceFlags()
+    $('#modal').addEventListener(
+      'close',
+      () => {
+        if (s.sample && s.speaking) run(quiet)
+        if (inRoom()) resumeMic(350)
+      },
+      { once: true },
+    )
+  },
+  async resetTone() {
+    const form = $('#audio')
+    if (!form) return
+    const opt = resolveVoice(s, {})
+    form.elements.voice.value = 'auto'
+    form.elements.style.value = opt.style
+    form.elements.rate.value = opt.rate
+    form.elements.pitch.value = opt.pitch
+    for (const field of ['rate', 'pitch', 'voice']) onAudioInput(s, form.elements[field])
   },
   async toggleVoice() {
     if (s.calling) return toast('通话中自动朗读。')
@@ -730,6 +1008,7 @@ function renderPet() {
   const root = $('#root')
   root.innerHTML = `<aside id="pet">
     <div id="pet-line"></div><button id="actor" aria-label="返回 SoulDock 主窗口" data-action="activate"></button>
+    <div id="speaker-wave" aria-hidden="true">${'<i></i>'.repeat(11)}</div>
     <div class="pet-toolbar">${button('activate', 'PanelTopOpen', '打开聊天', 'glass', 15)}<span>${e(name())}</span>${button('hidePet', 'X', '收起桌宠', 'glass', 15)}</div>
   </aside>`
   let point,
@@ -777,7 +1056,16 @@ document.addEventListener('click', event =>
     ) {
       return toast('请先结束当前生成或通话。')
     }
-    if (section) return settings(s, section)
+    if (section) {
+      if (s.testing) {
+        s.testing = false
+        await native('cancelMic')
+      }
+      if (s.sample && s.speaking) await quiet()
+      settings(s, section)
+      if (section === 'audio') await deviceFlags()
+      return
+    }
     if (modelIndex !== undefined) return change(list()[Number(modelIndex)])
     if (thread !== undefined || remove !== undefined) {
       const threads = s.record.threads
@@ -828,12 +1116,17 @@ document.addEventListener('submit', ev => {
       for (const field of ['name', 'cast', 'persona', 'protocol', 'vision'])
         s.record[field] = f.get(field).trim()
     } else if (form.id === 'audio') {
-      Object.assign(s.record, {
-        voice: f.get('voice'),
-        auto: f.has('auto'),
-        rate: Number(f.get('rate')),
-        recognizer: f.get('recognizer'),
-      })
+      Object.assign(s.record, readVoice(form))
+      if (s.speaking && s.sample) await quiet()
+      if (inRoom()) {
+        s.record.vision = f.get('vision') || ''
+        await save()
+        closeModal()
+        refreshRoom(s)
+        clearNote()
+        toast('通话设置已更新。')
+        return
+      }
     } else return
     await save()
     stashDraft()
@@ -843,6 +1136,7 @@ document.addEventListener('submit', ev => {
 })
 document.addEventListener('input', ev => {
   const el = ev.target
+  onAudioInput(s, el)
   if (el.name === 'base') {
     const form = el.closest('form')
     if (form) {
@@ -852,12 +1146,23 @@ document.addEventListener('input', ev => {
     }
   }
 })
+document.addEventListener('change', ev => {
+  if (ev.target.matches('select.variant')) run(() => change(list()[Number(ev.target.value)]))
+})
+$('#modal').addEventListener('close', () => {
+  if (s.testing) {
+    s.testing = false
+    native('cancelMic').catch(() => {})
+  }
+  if (s.speaking && s.sample) run(quiet)
+})
+window.addEventListener('focus', () => deviceFlags())
 document.addEventListener('pointermove', follow)
 document.addEventListener('mousedown', evt => {
   if (
     evt.button === 0 &&
     !evt.target.closest('button,input,textarea,select') &&
-    evt.target.closest('#top,.stage-nav')
+    evt.target.closest('#top,.stage-nav,.live-head')
   ) {
     native('drag')
   }
@@ -865,7 +1170,7 @@ document.addEventListener('mousedown', evt => {
 document.addEventListener('keydown', ev => {
   if (s.pet || $('#modal').open) return
   if (ev.key === 'Escape') {
-    if (s.calling) run(endCall)
+    if (inRoom()) run(endCall)
     else if (s.request) run(stop)
     else if (s.recording) run(cancelMic)
     else if (s.speaking) run(quiet)
@@ -893,31 +1198,85 @@ window.receive = ev =>
   run(async () => {
     if (ev.type === 'suspend') {
       s.speaking = false
-      if ($('.call-options')) closeModal()
-      if (s.calling) await endCall()
-      else if (s.recording) await cancelMic()
+      if ($('#modal').open && inRoom()) closeModal()
+      if (inRoom()) {
+        s.session++
+        s.calling = false
+        s.sampling = false
+        s.muted = false
+        s.rendering = false
+        clearTimeout(rearm)
+        await Promise.all([stop(), cancelMic(), pauseRoom(s)])
+      } else if (s.recording) await cancelMic()
+      s.rendering = false
       controls()
       return
     }
     if (ev.type === 'delta' && ev.id === s.request) append(ev.text)
-    if (ev.type === 'speakEnd') {
-      s.speaking = false
-      controls()
-      if (s.calling && !s.request && !s.recording) await listen()
+    if (ev.type === 'meterCheck' && s.testing) {
+      testReading(ev)
+      if (ev.done) {
+        s.testing = false
+        const target = $('[data-action=testInput]')
+        if (target) target.textContent = '测试麦克风'
+      }
     }
-    if (ev.type === 'speech' && s.recording) {
-      $('#input').value = draftPrefix + (ev.text || '')
-      $('#input').oninput()
+    if (ev.type === 'inputLevel' && ev.captureID === s.captureID) {
+      s.voiced = !!ev.voiced
+      updateLevel(ev.level)
+      if (inRoom()) refreshRoom(s)
+    }
+    if (ev.type === 'transcribing' && ev.captureID === s.captureID) {
+      s.transcribing = true
+      controls()
+    }
+    if (ev.speechToken != null && ev.speechToken !== s.speechToken && !s.pet) return
+    if (ev.type === 'rendering') {
+      s.rendering = !!ev.value
+      controls()
+    }
+    if (ev.type === 'outputLevel') updateLevel(ev.level, true)
+    if (ev.type === 'speakEnd') {
+      if (!s.speaking) return
+      const demo = s.sample
+      s.speaking = false
+      s.sample = false
+      s.rendering = false
+      updateLevel(0, true)
+      controls()
+      if (ev.error) {
+        if (inRoom()) {
+          roomNote(ev.error)
+          s.outputMuted = true
+          controls()
+        } else toast(ev.error)
+      }
+      if (!demo) await resumeMic()
+    }
+    if (ev.type === 'speech' && s.recording && (!ev.captureID || ev.captureID === s.captureID)) {
+      if (!inRoom()) {
+        $('#input').value = draftPrefix + (ev.text || '')
+        $('#input').oninput()
+      } else if (!ev.final && ev.text) sayInRoom('user', ev.text, true)
       if (ev.final) {
         s.recording = false
+        s.captureID = ''
+        s.transcribing = false
+        s.voiced = false
         controls()
         if (ev.error || !ev.text?.trim()) {
-          s.calling = false
-          await releaseVisual()
-          controls()
-          toast(ev.error || '没有听清，请再试一次。')
-        } else if (s.calling) await send()
-        else $('#input').focus()
+          if (!inRoom()) toast(ev.error || '没有听清，请再试一次。')
+          else if (ev.error) {
+            s.muted = true
+            roomNote(ev.error, 'mic')
+            controls()
+          } else {
+            roomNote('没有听清，仍在通话中。请再说一次，或直接打字。')
+            await resumeMic(650)
+          }
+        } else if (s.calling) {
+          if (!s.muted) await send(ev.text)
+        } else $('#input').focus()
       }
     }
     if ((ev.type === 'sync' && s.pet) || ev.type === 'refreshPack') await boot()
@@ -953,9 +1312,9 @@ async function switchArt(option) {
     s.installed = installed
     closeModal()
     renderStage()
-    if (s.conn.base) renderMessages()
+    if (s.conn.base && !inRoom()) renderMessages()
     if (s.detached) await native('sync')
-    toast(option === 'disable' ? '已切换为内置动态立绘' : '已启用社区静态立绘')
+    toast('已载入社区原画。')
   } catch (err) {
     if ($('.collection-dialog .error')) $('.collection-dialog .error').textContent = safeError(err)
     if (primary) primary.textContent = '重试'
@@ -963,12 +1322,14 @@ async function switchArt(option) {
   }
 }
 async function boot() {
-  const { voices, pet, detached, installed, photos, localVoice, ...conn } = await native('boot')
+  const { voices, localSpeakers, pet, detached, installed, photos, localVoice, ...conn } =
+    await native('boot')
   s.localVoice = !!localVoice
   loadPhotos(photos)
   s.installed = !!installed
   s.conn = conn
   s.voices = voices || []
+  s.localSpeakers = localSpeakers || []
   s.pet = !!pet
   s.detached = !!detached
   document.body.classList.toggle('pet', s.pet)

@@ -13,9 +13,9 @@ struct Community: Sendable {
 
     let root: URL
     private var art: URL { root.appendingPathComponent("Portraits", isDirectory: true) }
-    private var disabled: URL { root.appendingPathComponent("use-vector") }
+
     static let missing = DockError("图集校验失败，已保留原先的形象。")
-    static let unavailable = DockError("图集未下载成功，请检查 GitHub 连接。内置形象仍可使用。")
+    static let unavailable = DockError("图集未下载成功，请检查 GitHub 连接。现有本机文件保持不变。")
 
     init(root: URL? = nil) {
         self.root =
@@ -46,15 +46,7 @@ struct Community: Sendable {
     var installed: Bool {
         FileManager.default.fileExists(atPath: art.appendingPathComponent("SOURCES.md").path)
     }
-    var enabled: Bool { installed && !FileManager.default.fileExists(atPath: disabled.path) }
-    func enable(_ show: Bool) throws {
-        let fm = FileManager.default
-        if show {
-            if fm.fileExists(atPath: disabled.path) { try fm.removeItem(at: disabled) }
-        } else {
-            try Data().write(to: disabled, options: .atomic)
-        }
-    }
+    var enabled: Bool { installed }
 
     private func archive() async throws -> Data {
         let revision = try index().revision
@@ -131,6 +123,6 @@ struct Community: Sendable {
             try bytes.write(to: art.appendingPathComponent(name + ".jpg"), options: .atomic)
         }
         try Data(contentsOf: notice).write(to: art.appendingPathComponent("SOURCES.md"), options: .atomic)
-        try enable(true)
+
     }
 }

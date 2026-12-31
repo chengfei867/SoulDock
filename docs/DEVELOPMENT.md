@@ -11,9 +11,12 @@
 | `Sources/SoulDock/Bridge.swift` | 原生与网页之间的消息、服务连接和请求生命周期 |
 | `Sources/SoulDock/Voice.swift` | 系统听写、语音合成、录音、停顿检测及可选 MLX 进程 |
 | `Sources/SoulDock/Pictures.swift`、`VisualSource.swift` | 图片缩放、导入角色、相机与选择单个窗口 |
-| `web/cast.js`、`portrait.js`、`world.js` | ID 匹配、角色设计、立绘分层、场景 |
+| `web/cast.js`、`families.js`、`community.js` | 模型 ID 分组、版本选择、社区原画 |
 | `web/actors.js`、`calls.js` | 导入的本地绑定、视线、口型及通话画面管理 |
 | `web/app.js`、`panels.js`、`ui.js` | 对话、输入与窗口状态、偏好、模型列表 |
+| `Sources/SoulDock/Microphone.swift` | 按输入设备原始格式采样、音量检测、转换到 16 kHz PCM |
+| `Sources/SoulDock/LocalSpeech.swift`、`resources/synthesize.py` | 隔离的离线合成进程、分句播放、取消和音量反馈 |
+| `web/voicing.js`、`web/live.css` | 角色声线、通话设置及设备自检 |
 | `resources/transcribe.py` | 可选的本机 Whisper 转写，通过标准输入接收 WAV |
 
 页面只加载应用资源，浏览器层没有联网权限。所有模型请求都经过 Swift。请保持 API 密钥处理与网页内容分开，禁止将密钥、用户消息与模型回复写进日志。添加诊断信息时优先记录状态码、耗时和数据大小。
@@ -22,7 +25,7 @@
 
 1. 在 `web/cast.js` 添加家族匹配、名字、调色板和人物设定，保留未知 ID 的默认分支。匹配只控制外观。始终将服务原始 ID 发回模型服务。
 2. 如果是新协议，修改 `Dialect`、`Endpoint.completion` 和 `Responses.fragment`，加入普通 JSON 以及 SSE 的样例。协议无法判断时，优先让使用者在偏好中选择，避免隐式重试或改用另一家。
-3. 在 `Tests/cast.test.mjs` 与 `Tests/SoulCoreTests` 补充检查。角色画廊可用 `node scripts/gallery.mjs` 重建。请勿提交未经许可的素材。
+3. 在 `Tests/cast.test.mjs` 与 `Tests/SoulCoreTests` 补充检查。请勿提交未经许可的素材。
 
 ### 本地验证
 
@@ -40,7 +43,13 @@ npm run build
 
 `npm run test:mac` 仅在本机回环地址启动一个短时模拟服务，单独编译带 `SOULDOCK_TEST` 的测试应用，通过真实 WebKit 页面和原生桥操作控件、读取模型列表、逐个验证角色及对话，用临时目录检查加密和记录隔离。需要已登录的 macOS 图形会话。测试应用与发布应用使用不同 Bundle ID，测试脚本不会打进正式应用。
 
-如要验证可选的非商用社区立绘安装和检查，还可指定 `SOULDOCK_TEST_PORTRAITS` 为固定版本的 ZIP 绝对路径或 `online`（会联网）。此测试在隔离目录校验图像、切换模式、核对龙娘与大肥鱼，结束后清理测试副本。若启用了截图，请勿将含第三方素材的测试输出作为源代码的一部分提交。
+如要验证可选的非商用社区立绘安装和检查，还可指定 `SOULDOCK_TEST_PORTRAITS` 为固定版本的 ZIP 绝对路径或 `online`（会联网）。此测试在隔离目录校验图像、核对龙娘与大肥鱼，结束后清理测试副本。若启用了截图，请勿将含第三方素材的测试输出作为源代码的一部分提交。
+
+### 本地媒体回归
+
+在图形会话中设置 `SOULDOCK_TEST_WINDOW=1` 可让测试构建用 ScreenCaptureKit 捕获自身创建的红绿测试窗口，检查新帧、颜色变化和关闭后拒绝读取。仅使用本进程窗口，不枚举或捕获其他应用。需 macOS 14.4 或更新版本。
+
+设置 `SOULDOCK_TEST_WAV`、`SOULDOCK_TEST_IMAGE` 和 `SOULDOCK_TEST_CAMERA` 后，同一测试会将合成的双声道 WAV 送进生产版格式转换器与本地 MLX Whisper，使用测试图模拟共享与相机，并在静音状态运行语音合成和播放器。可选图片测试使用白底红圆（屏幕）与白底蓝方块（相机）。不主动启用物理麦克风或摄像头。
 
 ### 自选的真实端到端测试
 
@@ -56,7 +65,7 @@ SOULDOCK_TEST_BASE=https://gateway.example/v1 npm run test:mac -- --live
 | `SOULDOCK_TEST_MODEL` | 指定单个精确的 ID，跳过模型列表 |
 | `SOULDOCK_TEST_REPORT` | 存在且可写的本机目录，保存窗口截图。可能含模型 ID 和回复，请勿直接公开 |
 | `SOULDOCK_TEST_IMAGE` | 自制纯色红圆测试图的绝对路径。验证预览和视觉问答 |
-| `SOULDOCK_TEST_WAV` | 一段含「天气」的中文语音。要求 16 kHz 单声道 16 位 PCM WAV。验证本地 MLX、对话、静音合成和下一轮聆听 |
+| `SOULDOCK_TEST_WAV` | 一段含「天气」的中文语音。要求 PCM WAV，可用 48 kHz 双声道验证转换。验证本地 MLX、对话、静音合成和下一轮聆听 |
 | `SOULDOCK_TEST_VOICE` | 包含 `env` 和 `model` 的本地语音目录，默认使用脚本的安装位置 |
 
 使用你自制的媒体，勿使用工作区截图、真实人物影像或敏感录音。测试图片仅在指定时发送。录音会在本机转写，文本会发送给模型。硬件和系统授权仍需在自己的设备上检查。
